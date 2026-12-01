@@ -18,15 +18,15 @@ from StyleFormatter import SetGlobalStyle # pylint: disable=import-error,no-name
 
 TH1.AddDirectory(False)
 
-def data_driven_frac(outputDir, iFile, hEffPrompt, hEffFD, \
+def data_driven_frac(outFileName, hEffPrompt, hEffFD, \
                      hPromptFrac, hFDFrac, hPromptFracCorr, hFDFracCorr, \
                      hCorrYieldPrompt, hCorrYieldFD, hCovPromptPrompt, hCovPromptFD, hCovFDFD,
                      multitrial_dir=None):
 
     if multitrial_dir is not None:
-        pt_min_times_10, pt_max_times_10 = multitrial_dir.split('_')[-2:]
-        pt_min = float(pt_min_times_10) / 10.
-        pt_max = float(pt_max_times_10) / 10.
+        pt_min_times_100, pt_max_times_100 = multitrial_dir.split('_')[-2:]
+        pt_min = float(pt_min_times_100) / 100.
+        pt_max = float(pt_max_times_100) / 100.
         pt_bin_ref = hEffPrompt.GetXaxis().FindBin((pt_min + pt_max) / 2.)
 
     for iPt in range(hEffPrompt.GetNbinsX()):
@@ -104,7 +104,7 @@ def data_driven_frac(outputDir, iFile, hEffPrompt, hEffFD, \
     legEff.Draw()
     cEff.Update()
 
-    outFile = TFile(os.path.join(outputDir, f'frac_{iFile:02}.root'), 'recreate')
+    outFile = TFile(outFileName, 'recreate')
     hEffPrompt.Write()
     hEffFD.Write()
     hPromptFrac.Write()
@@ -116,20 +116,24 @@ def data_driven_frac(outputDir, iFile, hEffPrompt, hEffFD, \
     cEff.Write()
     outFile.Close()
 
-def main_data_driven_frac(cutVarFile, effPath, batch=False, outputDir='', multitrial_dir=None):
+def main_data_driven_frac(cutVarFile, effPath, inputType, batch=False, outputDir='', multitrial_dir=None):
 
     if batch:
         gROOT.SetBatch()
-    
-    hEffPrompts, hEffFDs, hPromptFracs, hFDFracs, hPromptFracCorrs, hFDFracCorrs = load_eff_histos(load_root_files(effPath, 'eff_'))
+
+    if inputType == "vns":
+        hEffPrompts, hEffFDs, hPromptFracs, hFDFracs, hPromptFracCorrs, hFDFracCorrs = load_eff_histos(load_root_files(effPath, 'eff_'))
+        outputDir = os.path.join(os.path.dirname(effPath), 'frac') if outputDir == '' else f"{outputDir}/frac"
+    else:
+        hEffPrompts, hEffFDs, hPromptFracs, hFDFracs, hPromptFracCorrs, hFDFracCorrs = load_eff_histos(load_root_files(effPath, 'eff_', 'central.root'))
+
     hCorrYieldPrompt, hCorrYieldFD, hCovPromptPrompt, hCovPromptFD, hCovFDFD = load_cutVar_histos(cutVarFile)
-    outputDir = os.path.join(os.path.dirname(effPath), 'frac') if outputDir == '' else f"{outputDir}/frac"
     logger(f'Output directory: {outputDir}', level='INFO')
     os.makedirs(outputDir, exist_ok=True)
     for iFile in range(len(hEffPrompts)):
+        outFilePath = os.path.join(outputDir, f'frac_{iFile:02}.root') if inputType == "vns" else os.path.join(outputDir, 'frac_central.root')
         data_driven_frac(
-            outputDir,
-            iFile,
+            outFilePath,
             hEffPrompts[iFile],
             hEffFDs[iFile],
             hPromptFracs[iFile],
@@ -155,6 +159,8 @@ if __name__ == "__main__":
                         help="output directory (used for systematics)", required=False)
     parser.add_argument("--multitrial_dir", '-md', metavar="dummy_folder",
                         help="path to the multitrial directory", required=False)
+    parser.add_argument("--corrected_yields", "-corr_yields", action="store_true",
+                        help="Produce yml files for correlated cuts")
     parser.add_argument("--batch", '-b', action='store_true',
                         help="run in batch mode")
     args = parser.parse_args()
@@ -162,6 +168,7 @@ if __name__ == "__main__":
     main_data_driven_frac(
         cutVarFile=args.cutVarFile,
         effPath=args.effPath,
+        inputType="yields" if args.corrected_yields else "vns",
         batch=args.batch,
         outputDir=args.outputdir,
         multitrial_dir= None if args.multitrial_dir == "dummy_folder" else args.multitrial_dir

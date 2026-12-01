@@ -18,7 +18,8 @@ from alive_progress import alive_bar
 from scipy.interpolate import make_interp_spline
 sys.path.append(f"{os.path.dirname(os.path.abspath(__file__))}/../utils")
 from data_model import get_pt_preprocessed_sparses
-from utils import reweight_histo_1D, reweight_histo_2D, reweight_histo_3D, get_vn_versus_mass, profile_mass_sp, make_dir_root_file, logger, get_centrality_bins, get_ese_band_label
+from utils import get_vn_versus_mass, profile_mass_sp, make_dir_root_file, logger, get_centrality_bins, get_ese_band_label
+from mc_reweighting import proj_mc
 
 ROOT.TH1.AddDirectory(False)
 
@@ -95,180 +96,130 @@ def proj_multitrial(config, multitrial_folder, workers, resolution):
             multitrial_dirs
         )
 
-def proj_data(i_bin, sparse, axes, resolution, proj_cfg, writeopt):
+def proj_data(i_bin, sparse, axes, resolution, proj_cfg, sparse_type, writeopt):
 
     proj_vars = list(proj_cfg.get('ProjVars', []))
-    for var in ('Mass', 'Sp'):
+    mandatory_vars = ['Mass', 'Sp'] if sparse_type == 'FlowSp' else ['Mass']
+    for var in mandatory_vars:
         if var not in proj_vars:
             proj_vars.append(var)
-    proj_axes = [axes['FlowSP'][var] for var in proj_vars]
+    print(f"sparse_type: {sparse_type}, proj_vars: {proj_vars}")
+    proj_axes = [axes[sparse_type][var] for var in proj_vars]
 
     for var, ax in zip(proj_vars, proj_axes):
         hist_var = sparse.Projection(ax)
+        print(f"Projected {var} for sparse_type {sparse_type} in bin {i_bin}: {hist_var.GetName()}")
         hist_var.Write(f'h{var.capitalize()}Data', writeopt)
 
-    hist_vn_sp = get_vn_versus_mass(sparse, proj_cfg['VnVsMassBins'][i_bin], axes['FlowSP']['Mass'], axes['FlowSP']['Sp'])
-    if resolution is not None:
-        hist_vn_sp.Scale(1/resolution) # Correct for resolution
-    hist_vn_sp.Write('hVnVsMassData', writeopt)
+    if sparse_type == 'FlowSp':
+        hist_vn_sp = get_vn_versus_mass(sparse, proj_cfg['VnVsMassBins'][i_bin], axes[sparse_type]['Mass'], axes[sparse_type]['Sp'])
+        if resolution is not None:
+            hist_vn_sp.Scale(1/resolution) # Correct for resolution
+        hist_vn_sp.Write('hVnVsMassData', writeopt)
 
-    # Save a TH2 of (Mass, Sp) for the multitrial systematic
-    mass_lowest_bin, mass_highest_bin, sp_lowest_bin, sp_highest_bin = -1, 1e10, -1, 1e10
-    hist_mass_sp = sparse.Projection(axes['FlowSP']['Sp'], axes['FlowSP']['Mass'])
-    sp_lowest_bin = hist_mass_sp.ProjectionY().FindFirstBinAbove(0)
-    sp_highest_bin = hist_mass_sp.ProjectionY().FindLastBinAbove(0)
-    mass_lowest_bin = hist_mass_sp.ProjectionX().FindFirstBinAbove(0)
-    mass_highest_bin = hist_mass_sp.ProjectionX().FindLastBinAbove(0)
-    hist_mass_sp.GetXaxis().SetRange(mass_lowest_bin, mass_highest_bin)
-    hist_mass_sp.GetYaxis().SetRange(sp_lowest_bin, sp_highest_bin)
-    hist_mass_sp.Write('hMassSpData', writeopt)
+        # Save a TH2 of (Mass, Sp) for the multitrial systematic
+        mass_lowest_bin, mass_highest_bin, sp_lowest_bin, sp_highest_bin = -1, 1e10, -1, 1e10
+        hist_mass_sp = sparse.Projection(axes[sparse_type]['Sp'], axes[sparse_type]['Mass'])
+        sp_lowest_bin = hist_mass_sp.ProjectionY().FindFirstBinAbove(0)
+        sp_highest_bin = hist_mass_sp.ProjectionY().FindLastBinAbove(0)
+        mass_lowest_bin = hist_mass_sp.ProjectionX().FindFirstBinAbove(0)
+        mass_highest_bin = hist_mass_sp.ProjectionX().FindLastBinAbove(0)
+        hist_mass_sp.GetXaxis().SetRange(mass_lowest_bin, mass_highest_bin)
+        hist_mass_sp.GetYaxis().SetRange(sp_lowest_bin, sp_highest_bin)
+        hist_mass_sp.Write('hMassSpData', writeopt)
 
-def proj_mc_reco(sparses_reco, sPtWeightsD, sPtWeightsB, Bspeciesweights, writeopt, save_centrality=False):
 
-    for key, sparse in sparses_reco.items():
-        if key != 'RecoPrompt' and key != 'RecoFD':
-            sparse.Projection(axes[key]['Mass']).Write(f'h{key}Mass')
-            sparse.Projection(axes[key]['Pt']).Write(f'h{key}Pt')
+def proj_mc_reco(sparses_reco, pvContribWeights, sPtWeightsD,
+                 sPtWeightsB, Bspeciesweights, writeopt,
+                 save_centrality=False, write_individual=True):
 
-    hMassPrompt = sparses_reco['RecoPrompt'].Projection(axes['RecoPrompt']['Mass'])
-    hMassPrompt.SetName(f'hPromptMass_{pt_min}_{pt_max}')
-    hMassFD = sparses_reco['RecoFD'].Projection(axes['RecoFD']['Mass'])
-    hMassFD.SetName(f'hFDMass_{pt_min}_{pt_max}')
+    return proj_mc(
+        sparses=sparses_reco,
+        axes_cfg=axes,
+        level='Reco',
+        pvContribWeights=pvContribWeights,
+        sPtWeightsD=sPtWeightsD,
+        sPtWeightsB=sPtWeightsB,
+        Bspeciesweights=Bspeciesweights,
+        writeopt=writeopt,
+        save_centrality=save_centrality,
+        write_individual=write_individual
+    )
 
-    ### project pt prompt
-    hPtPrompt = sparses_reco['RecoPrompt'].Projection(axes['RecoPrompt']['Pt'])
-    if sPtWeightsD:
-        hPtPrompt = reweight_histo_1D(hPtPrompt, sPtWeightsD, binned=False)
 
-    ### project pt FD
-    if sPtWeightsD:
-        hPtFD = reweight_histo_1D(sparses_reco['RecoFD'].Projection(axes['RecoFD']['Pt']), sPtWeightsD, binned=False)
-    elif sPtWeightsB:
-        if Bspeciesweights:
-            hPtFD = reweight_histo_3D(
-                sparses_reco['RecoFD'].Projection(axes['RecoFD']['Pt'], axes['RecoFD']['PtBMoth'], axes['RecoFD']['FlagBHad']),
-                sPtWeightsB, Bspeciesweights
-            )
-        else:
-            hPtFD = reweight_histo_2D(
-                sparses_reco['RecoFD'].Projection(axes['RecoFD']['PtBMoth'], axes['RecoFD']['Pt']),          # 2D projection: Projection(ydim, xdim)
-                sPtWeightsB, binned=False
-            )
-    elif Bspeciesweights:
-        hPtFD = reweight_histo_2D(
-            sparses_reco['RecoFD'].Projection(axes['RecoFD']['FlagBHad'], axes['RecoFD']['Pt']),             # 2D projection: Projection(ydim, xdim)
-            Bspeciesweights, binned=True
-        )
-    else:
-        hPtFD = sparses_reco['RecoFD'].Projection(axes['RecoFD']['Pt'])
+def proj_mc_gen(sparses_gen, pvContribWeights, sPtWeightsD,
+                sPtWeightsB, Bspeciesweights, writeopt,
+                save_centrality=False, write_individual=True):
 
-    ## write the output
-    hMassPrompt.Write('hPromptMass', writeopt)
-    hMassFD.Write('hFDMass', writeopt)
-    hPtPrompt.Write('hPromptPt', writeopt)
-    hPtFD.Write('hFDPt', writeopt)
+    return proj_mc(
+        sparses=sparses_gen,
+        axes_cfg=axes,
+        level='Gen',
+        pvContribWeights=pvContribWeights,
+        sPtWeightsD=sPtWeightsD,
+        sPtWeightsB=sPtWeightsB,
+        Bspeciesweights=Bspeciesweights,
+        writeopt=writeopt,
+        save_centrality=save_centrality,
+        write_individual=write_individual
+    )
 
-    # Store also centrality of prompt, if available
-    if save_centrality and 'Cent' in axes['RecoPrompt']:
-        hRecoCentPrompt = sparses_reco['RecoPrompt'].Projection(axes['RecoPrompt']['Cent'])
-        hRecoCentPrompt.Write('hPromptRecoCent', writeopt)
 
-    return hPtPrompt, hPtFD
-
-def proj_mc_gen(sparses_gen, sPtWeightsD, sPtWeightsB, Bspeciesweights, writeopt, save_centrality=False):
-
-    for key, sparse in sparses_gen.items():
-        if key != 'GenPrompt' and key != 'GenFD':
-            sparse.Projection(axes[key]['Pt']).Write(f'h{key}Pt')
-
-    ### prompt
-    hGenPtPrompt = sparses_gen['GenPrompt'].Projection(axes['GenPrompt']['Pt'])
-    if sPtWeightsD:
-        hGenPtPrompt = reweight_histo_1D(hGenPtPrompt, sPtWeightsD, binned=False)
-
-    ### FD
-    if sPtWeightsD:
-        hGenPtFD = reweight_histo_1D(sparses_gen['GenFD'].Projection(axes['GenFD']['Pt']), sPtWeightsD, binned=False)
-    elif sPtWeightsB:
-        if Bspeciesweights:
-            hGenPtFD = reweight_histo_3D(
-                sparses_gen['GenFD'].Projection(axes['GenFD']['Pt'], axes['GenFD']['PtBMoth'], axes['GenFD']['FlagBHad']),
-                sPtWeightsB, Bspeciesweights
-            )
-        else:
-            hGenPtFD = reweight_histo_2D(
-                sparses_gen['GenFD'].Projection(axes['GenFD']['PtBMoth'], axes['GenFD']['Pt']),         # 2D projection: Projection(ydim, xdim)
-                sPtWeightsB, binned=False
-            )
-    elif Bspeciesweights:
-        hGenPtFD = reweight_histo_2D(
-            sparses_gen['GenFD'].Projection(axes['GenFD']['FlagBHad'], axes['GenFD']['Pt']),            # 2D projection: Projection(ydim, xdim)
-            Bspeciesweights, binned=True
-        )
-    else:
-        hGenPtFD = sparses_gen['GenFD'].Projection(axes['GenFD']['Pt'])
-
-    ## write the output
-    hGenPtPrompt.Write('hPromptGenPt', writeopt)
-    hGenPtFD.Write('hFDGenPt', writeopt)
-
-    # Store also centrality of prompt, if available
-    if save_centrality and 'Cent' in axes['GenPrompt']:
-        hGenCentPrompt = sparses_gen['GenPrompt'].Projection(axes['GenPrompt']['Cent'])
-        hGenCentPrompt.Write('hPromptGenCent', writeopt)
-
-    return hGenPtPrompt, hGenPtFD
-
+def spline_from_histo(histo):
+    """Cubic spline through the bin centres, saturated at the first/last bin centre
+    (make_interp_spline would otherwise extrapolate freely)."""
+    centers = [histo.GetBinCenter(i) for i in range(1, histo.GetNbinsX() + 1)]
+    contents = [histo.GetBinContent(i) for i in range(1, histo.GetNbinsX() + 1)]
+    spline = make_interp_spline(centers, contents)
+    return lambda pt: float(spline(min(max(pt, centers[0]), centers[-1])))
+ 
+ 
 def get_pt_weights(cfgProj):
-    """Get pt weights and return weights flags with spline
-
+    """Return (sPtWeightsD, sPtWeightsB, Bspeciesweights); each is None if not requested.
+ 
     Args:
-        cfgProj (dict): Configuration dictionary for projections
-
-    Outputs:
-        sPtWeights (spline): Spline for ptWeights interpolation
-        sPtWeightsB (spline): Spline for ptWeightsB weights interpolation
-        Bspeciesweights (str): B species weights # TODO
+        cfgProj (dict): projections configuration
     """
-
-    # REVIEW: the ptWeights inputed is a list, but the ptWeights outputed is a TH1D object
-    # and actually ptweights is used as a flag
-        # compute info for pt weights
     if not cfgProj.get('PtWeightsFile'):
         logger('No pt weights for D and B mesons provided in the config file!', level='WARNING')
         return None, None, None
-        
-    ptWeightsFile = TFile.Open(cfgProj["PtWeightsFile"], 'r')
-
-    if cfgProj.get('ApplyPtWeightsCharm'):
-        hPtWeightsD = ptWeightsFile.Get('FONLLtimesTAMU/charm/hPtWeightsCharmFONLLtimesTAMUcent')
-    elif cfgProj.get('ApplyPtWeightsD'):
-        hPtWeightsD = ptWeightsFile.Get('hPtWeightsFONLLtimesLangevinDcent')
-        ptBinCentersD = [ (hPtWeightsD.GetBinLowEdge(i)+hPtWeightsD.GetBinLowEdge(i+1))/2 for i in range(1, hPtWeightsD.GetNbinsX()+1)]
-        ptBinContentsD = [hPtWeightsD.GetBinContent(i) for i in range(1, hPtWeightsD.GetNbinsX()+1)]
-        sPtWeights = make_interp_spline(ptBinCentersD, ptBinContentsD)
-    else:
-        logger('pt weights for D mesons will not be provided!', level='WARNING')
-        sPtWeights = None
-
-    if cfgProj.get('ApplyPtWeightsBeauty'):
-        hPtWeightsB = ptWeightsFile.Get('FONLLtimesTAMU/beauty/hPtWeightsBeautyFONLLtimesTAMUBcent')
-    elif cfgProj.get('ApplyPtWeightsB'):
-        hPtWeightsB = ptWeightsFile.Get('hPtWeightsFONLLtimesLangevinBcent')
-        ptBinCentersB = [ (hPtWeightsB.GetBinLowEdge(i)+hPtWeightsB.GetBinLowEdge(i+1))/2 for i in range(1, hPtWeightsB.GetNbinsX()+1)]
-        ptBinContentsB = [hPtWeightsB.GetBinContent(i) for i in range(1, hPtWeightsB.GetNbinsX()+1)]
-        sPtWeightsB = make_interp_spline(ptBinCentersB, ptBinContentsB)
-    else:
-        logger('pt weights for B mesons will not be provided!', level='WARNING')
-        sPtWeightsB = None
-
+ 
+    model = cfgProj.get('PtWeightsModel', 'TAMU')
+    weights_file = TFile.Open(cfgProj['PtWeightsFile'], 'r')
+ 
+    def load(particle, options):
+        for flag, path in options:
+            if cfgProj.get(flag):
+                histo = weights_file.Get(path)
+                if not histo:
+                    logger(f'{path} not found in {cfgProj["PtWeightsFile"]}', level='ERROR')
+                    sys.exit(1)
+                logger(f'pt weights for {particle}: {path}', level='INFO')
+                return spline_from_histo(histo)
+        logger(f'pt weights for {particle} will not be provided!', level='WARNING')
+        return None
+ 
+    sPtWeightsD = load('D mesons', [
+        ('ApplyPtWeightsCharm', f'FONLLtimes{model}/charm/hPtWeightsCharmFONLLtimes{model}cent'),
+        # ('ApplyPtWeightsD', 'hPtWeightsFONLLtimesLangevinDcent'),   # Old code
+    ])
+    sPtWeightsB = load('B mesons', [
+        ('ApplyPtWeightsBeauty', f'FONLLtimes{model}/beauty/hPtWeightsBeautyFONLLtimes{model}Bcent'),
+        # ('ApplyPtWeightsB', 'hPtWeightsFONLLtimesLangevinBcent'),   # Old code
+    ])
+    weights_file.Close()
+ 
+    Bspeciesweights = None
     if cfgProj.get('ApplyBeautySpeciesWeights'):
-        Bspeciesweights = config['BeautySpeciesWeights']
+        # BeautySpeciesWeights: in the projections section, or (legacy) at the top level of the config
+        Bspeciesweights = cfgProj.get('BeautySpeciesWeights', globals().get('config', {}).get('BeautySpeciesWeights'))
+        if Bspeciesweights is None:
+            logger('ApplyBeautySpeciesWeights is set but BeautySpeciesWeights is missing!', level='ERROR')
+            sys.exit(1)
     else:
         logger('B species weights will not be provided!', level='WARNING')
-        Bspeciesweights = None
-    
-    return sPtWeights, sPtWeightsB, Bspeciesweights
+ 
+    return sPtWeightsD, sPtWeightsB, Bspeciesweights
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Arguments")
@@ -283,6 +234,8 @@ if __name__ == "__main__":
                         type=int, default=1, help="Number of workers for multitrial projections")
     parser.add_argument("--outputDir", "-o", metavar="text",
                         default="", help="output directory, used only for directly running the script")
+    parser.add_argument("--corrected_yields", "-corr_yields", action="store_true",
+                        help="Produce yml files for correlated cuts")
     args = parser.parse_args()
 
     with open(args.config, 'r') as ymlCfgFile:
@@ -332,10 +285,26 @@ if __name__ == "__main__":
 
     with open(args.cutsetConfig, 'r') as ymlCutSetFile:
         cutSetCfg = yaml.load(ymlCutSetFile, yaml.FullLoader)
-        iCut = f"{int(cutSetCfg['icutset']):02d}"
+        if args.corrected_yields:
+            logger("Running projections for central cutset", level='INFO')
+            data_sparse_type = "Data"
+        else:
+            data_sparse_type = "FlowSp"
 
-    outDir = os.path.join(os.path.dirname(os.path.dirname(args.cutsetConfig)), 'projs') if args.outputDir == "" else args.outputDir
+        if cutSetCfg['icutset'] == 'central':
+            iCut = 'central'
+        else:
+            iCut = f"{int(cutSetCfg['icutset']):02d}"
+
+    if args.outputDir == "":
+        if iCut == 'central':
+            outDir = os.path.join(os.path.dirname(args.cutsetConfig))
+        else:
+            outDir = os.path.join(os.path.dirname(os.path.dirname(args.cutsetConfig)), 'projs')
+    else:
+        outDir = args.outputDir
     outfilePath = os.path.join(outDir, f"proj_{iCut}.root")
+    logger(f"Output file will be {outfilePath}", level='INFO')
     os.makedirs(outDir, exist_ok=True)
 
     if operations.get("proj_data") or operations.get("proj_mc"):
@@ -354,6 +323,15 @@ if __name__ == "__main__":
     # compute info for pt weights
     if operations.get("proj_mc"):
         sPtWeightsD, sPtWeightsB, Bspeciesweights = get_pt_weights(config["projections"]) if config['projections'].get('PtWeightsFile') else (None, None, None)
+        pvContribWeights = None
+        if config['projections'].get('PvContributorsPath') and config['projections'].get('PvContributorsHisto'):
+            pvContribFile = TFile.Open(config['projections']['PvContributorsPath'], 'r')
+            pvContribWeights = pvContribFile.Get(config['projections']['PvContributorsHisto'])
+            if not pvContribWeights:
+                logger(f"Pv contributors histogram {config['projections']['PvContributorsHisto']} not found in {config['projections']['PvContributorsPath']}", "ERROR")
+                sys.exit(1)
+            pvContribWeights.SetDirectory(0)
+            pvContribFile.Close()
 
     if operations.get("proj_data") and resolution is not None:
         outfile.cd()
@@ -369,13 +347,12 @@ if __name__ == "__main__":
             logger(f'Projecting distributions for {pt_min:.1f} < pT < {pt_max:.1f} GeV/c')
             pt_label = f"pt_{int(pt_min*100)}_{int(pt_max*100)}"
             make_dir_root_file(pt_label, outfile)
-            sparse_flow, sparses_reco, sparses_gen, axes = get_pt_preprocessed_sparses(config, pt_label)
-
+            sparse_data, sparses_reco, sparses_gen, axes = get_pt_preprocessed_sparses(config, pt_label, data_sparse_type)
             outfile.cd(pt_label)
             if operations.get("proj_data"):
-                sparse_flow["FlowSP"].GetAxis(axes['FlowSP']['ScoreFD']).SetRangeUser(fd_min, fd_max)
-                sparse_flow["FlowSP"].GetAxis(axes['FlowSP']['ScoreBkg']).SetRangeUser(bkg_min, bkg_max)
-                proj_data(i_pt, sparse_flow["FlowSP"], axes, resolution, config["projections"], write_opt_data)
+                sparse_data[data_sparse_type].GetAxis(axes[data_sparse_type]['ScoreFD']).SetRangeUser(fd_min, fd_max)
+                sparse_data[data_sparse_type].GetAxis(axes[data_sparse_type]['ScoreBkg']).SetRangeUser(bkg_min, bkg_max)
+                proj_data(i_pt, sparse_data[data_sparse_type], axes, resolution, config["projections"], data_sparse_type, write_opt_data)
                 logger("Projected data!")
 
             if operations.get("proj_mc"):
@@ -383,53 +360,18 @@ if __name__ == "__main__":
                     i_sparse.GetAxis(axes[key]['ScoreBkg']).SetRangeUser(bkg_min, bkg_max)
                     i_sparse.GetAxis(axes[key]['ScoreFD']).SetRangeUser(fd_min, fd_max)
 
-                proj_mc_reco(sparses_reco, sPtWeightsD, sPtWeightsB, Bspeciesweights, write_opt_mc, save_centrality=proj_mc_cent_diff)
+                # If PvContributors axis is not found in the sparse, cannot apply Pv contributors weights
+                for key in ['RecoPrompt', 'RecoFD', 'GenPrompt', 'GenFD']:
+                    if axes[key].get('PvContributors', None) is None:
+                        logger(f"PvContributors axis not found in {key} sparse, cannot apply Pv contributors weights", "ERROR")
+                        sys.exit(1)
+
+                proj_mc_reco(sparses_reco, pvContribWeights, sPtWeightsD, sPtWeightsB, Bspeciesweights, write_opt_mc, save_centrality=proj_mc_cent_diff)
                 logger("Projected mc reco!")
-                proj_mc_gen(sparses_gen, sPtWeightsD, sPtWeightsB, Bspeciesweights, write_opt_mc, save_centrality=proj_mc_cent_diff)
+                proj_mc_gen(sparses_gen, pvContribWeights, sPtWeightsD, sPtWeightsB, Bspeciesweights, write_opt_mc, save_centrality=proj_mc_cent_diff)
                 logger("Projected mc gen!\n\n")
-
-                if proj_mc_cent_diff:
-
-                    centStep = config['projections']['CentDiffBinsMCYieldsStep']
-                    centBins = list(np.arange(centLowLim, centMaxLim + centStep, centStep))
-                    hCentDiffYieldsRecoPrompt = TH1F("hCentDiffYieldsRecoPrompt", ";Centrality (%);Yield", len(centBins)-1, np.asarray(centBins, 'd'))
-                    hCentDiffYieldsRecoFD = TH1F("hCentDiffYieldsRecoFD", ";Centrality (%);Yield", len(centBins)-1, np.asarray(centBins, 'd'))
-                    hCentDiffYieldsGenPrompt = TH1F("hCentDiffYieldsGenPrompt", ";Centrality (%);Yield", len(centBins)-1, np.asarray(centBins, 'd'))
-                    hCentDiffYieldsGenFD = TH1F("hCentDiffYieldsGenFD", ";Centrality (%);Yield", len(centBins)-1, np.asarray(centBins, 'd'))
-                    for i_cent_bin, (cent_min, cent_max) in enumerate(zip(centBins[:-1], centBins[1:])):
-                        cent_label = f'cent_{int(cent_min)}_{int(cent_max)}'
-                        make_dir_root_file(f"{pt_label}/{cent_label}", outfile)
-                        outfile.cd(f"{pt_label}/{cent_label}")
-                        for key, i_sparse in sparses_reco.items():
-                            i_sparse.GetAxis(axes[key]['Cent']).SetRangeUser(cent_min, cent_max)
-                        for key, i_sparse in sparses_gen.items():
-                            i_sparse.GetAxis(axes[key]['Cent']).SetRangeUser(cent_min, cent_max)
-
-                        hPtPrompt, hPtFD = proj_mc_reco(sparses_reco, sPtWeightsD, sPtWeightsB, Bspeciesweights, write_opt_mc, save_centrality=True)
-                        hCentDiffYieldsRecoPrompt.SetBinContent(i_cent_bin+1, hPtPrompt.Integral())
-                        hCentDiffYieldsRecoFD.SetBinContent(i_cent_bin+1, hPtFD.Integral())
-                        hGenPtPrompt, hGenPtFD = proj_mc_gen(sparses_gen, sPtWeightsD, sPtWeightsB, Bspeciesweights, write_opt_mc, save_centrality=True)
-                        hCentDiffYieldsGenPrompt.SetBinContent(i_cent_bin+1, hGenPtPrompt.Integral())
-                        hCentDiffYieldsGenFD.SetBinContent(i_cent_bin+1, hGenPtFD.Integral())
-                        logger(f"Projected mc reco and gen for cent {cent_min}-{cent_max}!", "INFO")
-
-                    logger("\n\n")
-                    outfile.cd(pt_label)
-                    hCentDiffYieldsRecoPrompt.Sumw2()
-                    hCentDiffYieldsRecoPrompt.Write("hCentDiffYieldsRecoPrompt", write_opt_mc)
-                    hCentDiffYieldsRecoFD.Sumw2()
-                    hCentDiffYieldsRecoFD.Write("hCentDiffYieldsRecoFD", write_opt_mc)
-                    hCentDiffYieldsGenPrompt.Sumw2()
-                    hCentDiffYieldsGenPrompt.Write("hCentDiffYieldsGenPrompt", write_opt_mc)
-                    hCentDiffYieldsGenFD.Sumw2()
-                    hCentDiffYieldsGenFD.Write("hCentDiffYieldsGenFD", write_opt_mc)
-
-                    # Restore full cent range
-                    for key, i_sparse in sparses_reco.items():
-                        i_sparse.GetAxis(axes[key]['Cent']).SetRangeUser(centLowLim, centMaxLim)
-                    for key, i_sparse in sparses_gen.items():
-                        i_sparse.GetAxis(axes[key]['Cent']).SetRangeUser(centLowLim, centMaxLim)
 
             bar()
 
     outfile.Close()
+    print(f"Projections completed! Output file: {outfilePath}")

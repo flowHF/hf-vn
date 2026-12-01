@@ -4,7 +4,7 @@ from ROOT import TFile # pyright: ignore # type: ignore
 sys.path.append("./")
 from utils import logger
 
-def get_pt_preprocessed_sparses(config, pt_label):
+def get_pt_preprocessed_sparses(config, pt_label, type, **kwargs):
     """ Load preprocessed sparses for a given pt bin label from the preprocess output files.
     Args:
         config (dict): Configuration dictionary.
@@ -16,50 +16,55 @@ def get_pt_preprocessed_sparses(config, pt_label):
         axes (dict): Dictionary of axes for each sparse.
     """
 
+    # Extend config with kwargs, keeping the keys in kwargs to override those in config
+    config = {**config, **kwargs}
+
     sparses_data, sparses_reco, sparses_gen, axes = {}, {}, {}, {}
     pre_cfg = config['preprocess']
 
-    # Find preprocess config of sparse with name "FlowSP" (this is the one to be projected)
+    # Find preprocess config of sparse with name "Data" (this is the one to be projected)
     for input_cfg in pre_cfg['inputs']:
-        # print(f"input_cfg: {input_cfg}")
         if not 'sparses' in input_cfg:
             continue
         for sparse_cfg in input_cfg['sparses']:
-            if sparse_cfg['name'] == 'FlowSP':
+            if sparse_cfg['name'].startswith(type):
                 sparse_proj_data_cfg = sparse_cfg
                 break
 
     prep_dir = config.get("outdirPrep", config["outdir"])
+    sparse_name = sparse_proj_data_cfg['name']
     if config["operations"].get("proj_data") or config["operations"].get("perform_fits_syst_reso"):
-        infile_prep_data = TFile.Open(f"{prep_dir}/preprocess/{pt_label}/FlowSP/AnalysisResults_{pt_label}.root", "read")
-        logger(f"Loading preprocessed sparse from: {prep_dir}/preprocess/{pt_label}/FlowSP/AnalysisResults_{pt_label}.root", level='INFO')
-        axes['FlowSP'] = {ax: iax for iax, ax in enumerate(sparse_proj_data_cfg['axes']['names'])}
-        sparses_data["FlowSP"] = infile_prep_data.Get("FlowSP/hSparseFlowSP")
+        infile_prep_data = TFile.Open(f"{prep_dir}/preprocess/{pt_label}/{type}/AnalysisResults_{pt_label}.root", "read")
+        logger(f"Loading preprocessed sparse {sparse_name}/hSparse{sparse_name} from: {prep_dir}/preprocess/{pt_label}/{sparse_name}/AnalysisResults_{pt_label}.root", level='INFO')
+        axes[type] = {ax: iax for iax, ax in enumerate(sparse_proj_data_cfg['axes']['names'])}
+        sparses_data[type] = infile_prep_data.Get(f"{sparse_name}/hSparse{sparse_name}")
         infile_prep_data.Close()
 
     if config["operations"].get("proj_mc"):
         infile_prep_mc = TFile.Open(f"{prep_dir}/preprocess/{pt_label}/MC/AnalysisResults_{pt_label}.root", "read")
         logger(f"Loading preprocessed sparse from: {prep_dir}/preprocess/{pt_label}/MC/AnalysisResults_{pt_label}.root", level='INFO')
         for key in infile_prep_mc.GetListOfKeys():
-            key_name = key.GetName()
-            if "Reco" in key_name:
-                sparses_reco[key_name] = infile_prep_mc.Get(f"{key_name}/hSparse{key_name}")
-            elif "Gen" in key_name:
-                sparses_gen[key_name] = infile_prep_mc.Get(f"{key_name}/hSparse{key_name}")
+            sparse_name = key.GetName()
+            key = sparse_name.replace("PvContrib", "")
+            if "Reco" in sparse_name:
+                sparses_reco[key] = infile_prep_mc.Get(f"{sparse_name}/hSparse{sparse_name}")
+            elif "Gen" in sparse_name:
+                sparses_gen[key] = infile_prep_mc.Get(f"{sparse_name}/hSparse{sparse_name}")
             else:
-                logger(f"Unknown sparse type in MC folder: {key_name}", level='ERROR')
+                logger(f"Unknown sparse type in MC folder: {sparse_name}", level='ERROR')
             # Retrieve axes
             sparse_proj_mc_cfg = None
             for input_cfg in pre_cfg['inputs']:
                 if not 'sparses' in input_cfg:
                     continue
                 for sparse_cfg in input_cfg['sparses']:
-                    if sparse_cfg['name'] == key_name:
+                    if sparse_cfg['name'] == sparse_name:
                         sparse_proj_mc_cfg = sparse_cfg
                         break
-            axes[key_name] = {ax: iax for iax, ax in enumerate(sparse_proj_mc_cfg['axes']['names'])}
+            axes[key] = {ax: iax for iax, ax in enumerate(sparse_proj_mc_cfg['axes']['names'])}
         infile_prep_mc.Close()
 
+    logger(f"Returning sparses_data: {sparses_data}, sparses_reco: {sparses_reco}, sparses_gen: {sparses_gen}, axes: {axes}", "INFO")
     return sparses_data, sparses_reco, sparses_gen, axes
 
 def get_tree_dict(tree_name):
@@ -125,14 +130,47 @@ def get_sparse_dict(sparse_name, dmeson):
                 'Mass': 5,
                 'ScoreBkg': 6,
                 'ScoreFD': 7
-                }
+            }
+    elif sparse_name == "CorrelEffCharmGen":
+        return {
+                'Pt': 0,
+                'Eta': 1,
+                'Phi': 2
+            }
+    elif sparse_name == "CorrelEffCharmReco":
+        return {
+                'Pt': 0,
+                'PvContributors': 1,
+                'Eta': 2,
+                'Phi': 3,
+                'ScoreBkg': 4,
+                'ScoreFD': 5
+            }
+    elif sparse_name == "CorrelEffTrackReco":
+        return {
+                'Pt': 0,
+                'Eta': 1,
+                'Phi': 2,
+                'ZVtx': 3,
+                'Specie': 4,
+                'Origin': 5,
+            }
+    elif sparse_name == "CorrelEffTrackGen":
+        return {
+                'Pt': 0,
+                'Eta': 1,
+                'Phi': 2,
+                'ZVtx': 3,
+                'Specie': 4,
+                'Origin': 5,
+            }
     elif sparse_name == "CorrelTrig":
         return {
                 'Mass': 0,
                 'PtTrig': 1,
                 'ScoreBkg': 2,
                 'ScoreFD': 3
-                }
+            }
     elif sparse_name == "FlowSP":
         return {
                 'Mass': 0,
@@ -142,7 +180,7 @@ def get_sparse_dict(sparse_name, dmeson):
                 'ScoreBkg': 4,
                 'ScoreFD': 5,
                 'Qvec': 6
-                }
+            }
     else:
         if dmeson == 'Dzero':
             if sparse_name == "RecoPrompt" or sparse_name == "RecoFD" or sparse_name == "RecoRefl" or sparse_name == "RecoReflPrompt" or sparse_name == "RecoReflFD":
@@ -159,7 +197,7 @@ def get_sparse_dict(sparse_name, dmeson):
                     'NPvContr': 9,
                     'Cent': 10,
                     'Occ': 11,
-                }
+            }
             elif sparse_name == "GenPrompt" or sparse_name == "GenFD":
                 return {
                     'Pt': 0,
@@ -169,48 +207,79 @@ def get_sparse_dict(sparse_name, dmeson):
                     'NPvContr': 4,
                     'Cent': 5,
                     'Occ': 6
-                }
-            else:
-                logger(f"Unknown sparse type for Ds {sparse_name}", level='ERROR')
-        elif dmeson == 'Dplus':
-            if sparse_name == "RecoPrompt":
-                return {
-                    'Mass': 0,
-                    'Pt': 1,
-                    'ScoreBkg': 2,
-                    'ScorePrompt': 3,
-                    'ScoreFD': 4,
-                    'Cent': 5,
-                    'Occ': 6,
-                }
-            elif sparse_name == "RecoFD":
-                return {
-                    'Mass': 0,
-                    'Pt': 1,
-                    'ScoreBkg': 2,
-                    'ScorePrompt': 3,
-                    'ScoreFD': 4,
-                    'Cent': 5,
-                    'PtBMoth': 6,
-                    'FlagBHad': 7,
-                }
-            elif sparse_name == "GenPrompt":
-                return {
-                    'Pt': 0,
-                    'Y': 1,
-                    'Cent': 2,
-                    'Occ': 3
-                }
-            elif sparse_name == "GenFD":
-                return {
-                'Pt': 0,
-                'Y': 1,
-                'Cent': 2,
-                'PtBMoth': 3,
-                'FlagBHad': 4,
             }
             else:
                 logger(f"Unknown sparse type for Ds {sparse_name}", level='ERROR')
+        elif dmeson == 'Dplus':
+            hasPvContrib = ("PvContrib" in sparse_name)
+            if "RecoPrompt" in sparse_name:
+                axis_dict = {
+                    'Mass': 0,
+                    'Pt': 1,
+                    'ScoreBkg': 2,
+                    'ScorePrompt': 3,
+                    'ScoreFD': 4,
+                }
+                if hasPvContrib:
+                    axis_dict['PvContributors'] = 5
+                else:
+                    axis_dict['Cent'] = 5
+                    axis_dict['Occ'] = 6
+                return axis_dict
+            elif "RecoFD" in sparse_name:
+                axis_dict = {
+                    'Mass': 0,
+                    'Pt': 1,
+                    'ScoreBkg': 2,
+                    'ScorePrompt': 3,
+                    'ScoreFD': 4,
+                    'PtBMoth': 6,
+                    'FlagBHad': 7,
+                }
+                if hasPvContrib:
+                    axis_dict['PvContributors'] = 5
+                else:
+                    axis_dict['Cent'] = 5
+                return axis_dict
+            elif "GenPrompt" in sparse_name:
+                axis_dict = {
+                    'Pt': 0,
+                    'Y': 1,
+                }
+                if hasPvContrib:
+                    axis_dict['PvContributors'] = 2
+                else:
+                    axis_dict['Cent'] = 2
+                    axis_dict['Occ'] = 3
+                return axis_dict
+            elif "GenFD" in sparse_name:
+                axis_dict = {
+                    'Pt': 0,
+                    'Y': 1,
+                    'PtBMoth': 3,
+                    'FlagBHad': 4,
+                }
+                if hasPvContrib:
+                    axis_dict['PvContributors'] = 2
+                else:
+                    axis_dict['Cent'] = 2
+                return axis_dict
+            elif "Data" in sparse_name:
+                axis_dict = {
+                        'Mass': 0,
+                        'Pt': 1,
+                        'ScoreBkg': 2,
+                        'ScorePrompt': 3,
+                        'ScoreFD': 4,
+                    }
+                if hasPvContrib:
+                    axis_dict['PvContributors'] = 5
+                else:
+                    axis_dict['Cent'] = 5
+                    axis_dict['Occ'] = 6
+                return axis_dict
+            else:
+                logger(f"Unknown sparse type for Dplus {sparse_name}", level='ERROR')
         elif dmeson == 'Ds':
             if sparse_name == "RecoPrompt":
                 return {

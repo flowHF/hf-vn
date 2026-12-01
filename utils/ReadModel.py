@@ -123,7 +123,7 @@ def ReadTAMU(fileNameTAMU):
     ptMin: minimum pt for which the model is valid
     ptMax: maximum pt for which the model is valid
     '''
-    dfTAMU = pd.read_csv(fileNameTAMU, sep=' ', comment='#')
+    dfTAMU = pd.read_csv(fileNameTAMU, sep=r'\s+', comment='#')
     if 'R_AA_max' in dfTAMU and 'R_AA_min' in dfTAMU:
         dfTAMU['R_AA'] = (dfTAMU['R_AA_min'] + dfTAMU['R_AA_max']) / 2 #central value taken as average of min and max
         splineTAMU, ptMin, ptMax = InterpolateModel(dfTAMU['PtCent'], dfTAMU['R_AA'],

@@ -16,8 +16,8 @@ import tensorflow as tf
 tf.config.threading.set_intra_op_parallelism_threads(1)
 tf.config.threading.set_inter_op_parallelism_threads(1)
 SCRIPTS_DIR = PATH.Path(__file__).parent
-sys.path.append((PATH.Path(SCRIPTS_DIR) / ".." / "flareflyfitter").as_posix())
-from raw_yield_fitter import RawYieldFitter
+sys.path.append((PATH.Path(SCRIPTS_DIR) / ".." / "rawyieldfitter").as_posix())
+from rawyieldfitter import RawYieldFitter
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt

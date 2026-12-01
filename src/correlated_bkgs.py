@@ -127,6 +127,15 @@ def get_corr_bkg(corr_bkg_file, corr_bkg_chn, sel_string, pt_label, templ_type, 
     if kwargs.get("verbose", False):
         logger(f"Returning {output_type} for correlated bkg source {corr_bkg_chn}", "WARNING")
     if output_type == "hist":
+
+        # Create a new histogram restricted to the mass range [mass_min, mass_max] and rebinned
+        # Extract mass_min and mass_max from sel_string looking at fM > and fM <
+        mass_greater_than = "fM >=" if "fM >=" in sel_string else "fM >"
+        mass_less_than = "fM <=" if "fM <=" in sel_string else "fM <"
+
+        mass_min = float(sel_string.split(mass_greater_than)[1].split("&&")[0].strip())
+        mass_max = float(sel_string.split(mass_less_than)[1].split("&&")[0].strip())
+
         return templ_histo_mass, frac, n_entries, proj_cols
     elif output_type == "tree":
         return templ_tree_mass, frac, n_entries, proj_cols
@@ -169,15 +178,17 @@ def fill_smooth_histo(df, histo, n_points_for_sample, n_points_for_kde):
     return histo_smooth
 
 
-def shift_templs(cfg_corrbkgs, cutset_sel_df, pt_min, pt_max):
+def shift_templs(cfg_corrbkgs, cutset_sel_df, i_pt, pt_min, pt_max):
     # pt-differential mass shifts
     # Copy the dataframe to avoid modifying the original one
     df = cutset_sel_df.copy(deep=True)
-    
+
     mass_shift = 0.
     if isinstance(cfg_corrbkgs["shift_mass"], float):
         logger(f"Applying constant mass shift of {cfg_corrbkgs['shift_mass']} GeV/c^2", "INFO")
         mass_shift = cfg_corrbkgs["shift_mass"]
+    elif isinstance(cfg_corrbkgs["shift_mass"], list):
+        mass_shift = cfg_corrbkgs["shift_mass"][i_pt]
     else:
         logger(f"Taking mass shifts from {cfg_corrbkgs['shift_mass']}", "INFO")
         shifts_file = ROOT.TFile(cfg_corrbkgs['shift_mass'], "READ")
@@ -195,14 +206,16 @@ def shift_templs(cfg_corrbkgs, cutset_sel_df, pt_min, pt_max):
     return df
 
 
-def smear_templs(cfg_corrbkgs, cutset_sel_df, pt_min, pt_max):
+def smear_templs(cfg_corrbkgs, cutset_sel_df, i_pt, pt_min, pt_max):
     # pt-differential mass smearing
     # Copy the dataframe to avoid modifying the original one
     df = cutset_sel_df.copy(deep=True)
-    
+
     sigma_smear = 0.
     if isinstance(cfg_corrbkgs["smear_mass"], float):
         sigma_smear = cfg_corrbkgs["smear_mass"]
+    elif isinstance(cfg_corrbkgs["smear_mass"], list):
+        sigma_smear = cfg_corrbkgs["smear_mass"][i_pt]
     else:
         logger(f"Taking mass smears from {cfg_corrbkgs['smear_mass']}", "INFO")
         smear_file = ROOT.TFile(cfg_corrbkgs['smear_mass'], "READ")
@@ -215,10 +228,54 @@ def smear_templs(cfg_corrbkgs, cutset_sel_df, pt_min, pt_max):
         smear_histo.SetDirectory(0)
         smear_file.Close()
 
-    if sigma_smear > 0:
+    # Accept dedicated smearing values for the D*
+    # (larger smearing due to the high-pt D0 tracks)
+    sigma_smear_dstar = None
+    if cfg_corrbkgs.get('smear_mass_dstar') is not None:
+        if isinstance(cfg_corrbkgs.get("smear_mass_dstar"), float):
+            sigma_smear_dstar = cfg_corrbkgs["smear_mass_dstar"]
+        elif isinstance(cfg_corrbkgs.get("smear_mass_dstar"), list):
+            sigma_smear_dstar = cfg_corrbkgs.get("smear_mass_dstar")[i_pt]
+        else:
+            logger(f"Taking mass smears from {cfg_corrbkgs.get('smear_mass_dstar')}", "INFO")
+            smear_file = ROOT.TFile(cfg_corrbkgs["smear_mass_dstar"], "READ")
+            smear_histo = smear_file.Get("delta_sigma_data_mc")
+            for i_bin in range(1, smear_histo.GetNbinsX()+1):
+                bin_center = smear_histo.GetBinCenter(i_bin)
+                if (bin_center > pt_min and bin_center < pt_max):
+                    sigma_smear_dstar = smear_histo.GetBinContent(i_bin)
+                    break
+            smear_histo.SetDirectory(0)
+            smear_file.Close()
+
+    if sigma_smear > 0 and sigma_smear_dstar is None:
         mass_smear = np.random.normal(0.0, sigma_smear, size=len(df)).astype("float32")
         logger(f"Smearing mass by sigma = {sigma_smear} GeV/c^2", "INFO")
         df.loc[:, "fM"] = df["fM"] + mass_smear
+    elif sigma_smear_dstar is not None:
+        # Apply a different smearing for the D* and the rest of the candidates
+        mass_smear = np.random.normal(0.0, sigma_smear, size=len(df)).astype("float32")
+        if sigma_smear_dstar <= 0:
+            logger(f"Smearing mass by sigma = {sigma_smear} GeV/c^2 for non-D* candidates and no smearing for D* candidates", "INFO")
+            mass_smear_dstar = np.zeros(len(df), dtype="float32")
+        else:
+            logger(f"Smearing mass by sigma = {sigma_smear_dstar} GeV/c^2 for D* candidates", "INFO")
+            mass_smear_dstar = np.random.normal(0.0, sigma_smear_dstar, size=len(df)).astype("float32")
+
+        dstar_mask = abs(df["fFlagMcMatchRec"]) == final_states["DstarD0ToPiKPi"]["flag_mc_rec"]
+        # Check how many D* candidates are present in the dataframe
+        n_dstar_candidates = dstar_mask.sum()
+        if n_dstar_candidates == 0:
+            logger(f"No D* candidates found in the dataframe for pt range {pt_min} - {pt_max} GeV/c", "WARNING")
+            df.loc[~dstar_mask, "fM"] = df.loc[~dstar_mask, "fM"] + mass_smear[~dstar_mask]
+        else:
+            logger(f"D* candidates: {n_dstar_candidates}", "INFO")
+            # Apply the smearing to the D* candidates
+            df.loc[dstar_mask, "fM"] = df.loc[dstar_mask, "fM"] + mass_smear_dstar[dstar_mask]
+            # Apply the smearing to the rest of the candidates
+            df.loc[~dstar_mask, "fM"] = df.loc[~dstar_mask, "fM"] + mass_smear[~dstar_mask]
+            logger(f"Smearing mass by sigma = {sigma_smear} GeV/c^2 for non-D* candidates and "
+                   f"sigma = {sigma_smear_dstar} GeV/c^2 for D* candidates", "INFO")
     else:
         logger(f"Mass smearing value is {sigma_smear}, no smearing applied.", "WARNING")
     return df
@@ -229,7 +286,7 @@ def produce_chn_corrbkg(cfg_corrbkgs, df, outfile, chn_dir, max_bkg_score, produ
     outfile.mkdir(f'{chn_dir}/{templ_type}')
     outfile.cd(f'{chn_dir}/{templ_type}')
 
-    histo_mass = TH1F("hMass", "hMass", 700, 1.6, 2.3)
+    histo_mass = TH1F("hMass", "hMass", 900, 1.6, 2.5)
     treeFrac = ROOT.TTree("treeFrac", "treeFrac")
     treeMass = ROOT.TTree("treeMass", "treeMass")
 
@@ -444,6 +501,15 @@ def produce_corr_bkgs_templs(cfg):
     ### Centrality selection
     _, (centMin, centMax) = get_centrality_bins(cfg["centrality"])
 
+    print(f"full_df.columns: {full_df.columns}")
+
+    unique_centralities = full_df['fCentrality'].unique()
+    if len(unique_centralities) == 1:
+        logger(f"All centralities are equal to -1, not applying centrality selection ... confirm?", "WARNING")
+        # Wait for input from terminal
+        input("Press Enter to continue or Ctrl+C to abort ...")
+        full_df["fCentrality"] = 0.5 * (centMin + centMax)
+
     if "fCentrality" not in full_df.columns:
         logger(f"No centrality column in input, assuming the sample is already restricted "
                f"to {centMin}-{centMax}%", "WARNING")
@@ -467,7 +533,11 @@ def produce_corr_bkgs_templs(cfg):
         if not any(fin_state.startswith(hadron) for hadron in cfg.get("include_hadrons", [])):
             logger(f"Skipping final state {fin_state} as it does not match any of the included hadrons: {cfg.get('include_hadrons', [])}", "INFO")
             continue
-        decay_mask = (abs(cent_sel_df["fFlagMcMatchRec"]) == info["flag_mc_rec"])
+        # Force a specific resonant decay
+        if info.get("flag_mc_decay"):
+            decay_mask = (abs(cent_sel_df["fFlagMcMatchRec"]) == info["flag_mc_rec"]) & (abs(cent_sel_df["fFlagMcDecayChanRec"]) == info["flag_mc_decay"])
+        else:
+            decay_mask = (abs(cent_sel_df["fFlagMcMatchRec"]) == info["flag_mc_rec"])
 
         if "reflected" in info and "fCandidateSelFlag" in cent_sel_df.columns:
             hypothesis_matches = (
@@ -480,7 +550,7 @@ def produce_corr_bkgs_templs(cfg):
 
     # Loop over pt bins
     os.makedirs(os.path.dirname(cfg['outfile']), exist_ok=True)
-    for pt_min, pt_max in cfg["pt_bins"]:
+    for i_pt, (pt_min, pt_max) in enumerate(cfg["pt_bins"]):
         pt_key = f"pt_{int(pt_min*100)}_{int(pt_max*100)}"
         pt_mask = (cent_sel_df.fPt >= pt_min) & (cent_sel_df.fPt < pt_max)
         df_pt = cent_sel_df[pt_mask].reset_index(drop=True)  # pt-selected DataFrame
@@ -490,9 +560,9 @@ def produce_corr_bkgs_templs(cfg):
         outfile = TFile(f"{cfg['outfile']}_{pt_key}.root", "RECREATE")
 
         # Precompute smeared/shifted DataFrames once per pt bin
-        smeared_df = smear_templs(cfg, df_pt, pt_min, pt_max) if cfg.get("smear_mass") else None
-        shifted_df = shift_templs(cfg, df_pt, pt_min, pt_max) if cfg.get("shift_mass") else None
-        shifted_smeared_df = shift_templs(cfg, smeared_df, pt_min, pt_max) if cfg.get("smear_mass") and cfg.get("shift_mass") else None
+        smeared_df = smear_templs(cfg, df_pt, i_pt, pt_min, pt_max) if cfg.get("smear_mass") else None
+        shifted_df = shift_templs(cfg, df_pt, i_pt, pt_min, pt_max) if cfg.get("shift_mass") else None
+        shifted_smeared_df = shift_templs(cfg, smeared_df, i_pt, pt_min, pt_max) if cfg.get("smear_mass") and cfg.get("shift_mass") else None
 
         # Loop over final states using precomputed masks
         max_sgn_chn_bkg_score = None

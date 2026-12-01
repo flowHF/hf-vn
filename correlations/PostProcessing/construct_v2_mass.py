@@ -148,8 +148,8 @@ def extract_ry_trigger(cfg_path):
     CorrelationsResults.root (MUST run BEFORE FitCorrel.py)."""
     sys.path.insert(0, os.path.join(
         os.path.dirname(os.path.realpath(__file__)),
-        "..", "..", "flareflyfitter"))
-    from raw_yield_fitter import RawYieldFitter
+        "..", "..", "rawyieldfitter"))
+    from rawyieldfitter import RawYieldFitter
 
     with open(cfg_path) as f:
         config = yaml.safe_load(f)

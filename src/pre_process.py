@@ -156,7 +156,6 @@ def process_sparse(i_file, infile_path, full_cfg, sparse_cfg, prep_out_dir, inpu
         thr_lo = get_ese_thresholds(ese_cfg['quantile_file'], ese_cfg['det'], q_lo)
         thr_hi = get_ese_thresholds(ese_cfg['quantile_file'], ese_cfg['det'], q_hi)
     sparse_type, sparse_path = sparse_cfg['name'], sparse_cfg['path']
-    sparse_dir, sparse_name = sparse_path.split('/')[0], sparse_path.split('/')[1]
 
     logger(f"Projecting sparse {sparse_cfg['name']} for file {i_file} into pT bins ({pt_mins} - {pt_maxs}) with bkg cuts {bkg_maxs}", level='INFO')
     for i_pt, (pt_min, pt_max, bkg_max) in enumerate(zip(pt_mins, pt_maxs, bkg_maxs)):
@@ -294,6 +293,52 @@ def process_tree(i_file, infile_path, full_cfg, trees_cfg, prep_out_dir, input_o
         traceback.print_exc()
         logger(f"Caught Python exception while saving snapshot: {e}", "ERROR")
 
+def process_histograms(hist_cfgs, file_paths, full_cfg, prep_out_dir, input_out_dir):
+    """
+    Process additional histograms from the input files and save them to the output file.
+    
+    Args:
+        hist_cfgs (list): list of histogram configuration dictionaries
+        file_paths (list): list of input file paths
+        full_cfg (dict): full configuration dictionary
+        prep_out_dir (str): output directory for the preprocessed files
+        input_out_dir (str): output directory for the input files
+    """
+
+    pt_mins, pt_maxs = full_cfg['ptbins'][:-1], full_cfg['ptbins'][1:]
+    for i_file, file_path in enumerate(file_paths):
+
+        infile = TFile.Open(file_path, 'read')
+        logger(f'Processing file {i_file}, {infile.GetName()}')
+
+        histos = {}
+        for hist_cfg in hist_cfgs:
+            histos[hist_cfg['path']] = infile.Get(hist_cfg['path'])
+            histos[hist_cfg['path']].SetDirectory(0)  # Detach from file
+
+        for i_pt, (pt_min, pt_max) in enumerate(zip(pt_mins, pt_maxs)):
+            logger(f"Processing pT bin {pt_min} - {pt_max}", level='INFO')
+
+            out_file_path = f"{prep_out_dir}/preprocess/pt_{int(pt_min*100)}_{int(pt_max*100)}/{input_out_dir}/jobs/AnalysisResults_{i_file}.root"
+            if not os.path.exists(out_file_path):
+                logger("Sparses are needed for the analyses to be run in this repository!", level='ERROR')
+
+            out_file, write_opt = check_existing_outputs(out_file_path)
+            for hist_path, hist in histos.items():
+                print(f"Processing histogram {hist_path} for pT bin {pt_min} - {pt_max}")
+                directory = os.path.dirname(hist_path)
+                make_dir_root_file(directory, out_file)
+                out_file.cd(directory)
+                hist.Write(os.path.basename(hist_path), write_opt)
+
+            gc.collect()
+
+            out_file.Close()
+            logger(f'----> Finished saving histos for pT bin {pt_min} - {pt_max} for {i_file}\n', "INFO")
+
+        gc.collect()
+        infile.Close()
+
 def get_input_paths(input_cfg, input_type):
 
     if isinstance(input_cfg, str):
@@ -337,12 +382,18 @@ if __name__ == "__main__":
     if not args.merge:
         for input_cfg in full_cfg['preprocess']['inputs']:
 
-            if input_cfg.get('sparses'):
+            process_sparses_histos = bool(input_cfg.get('sparses') or input_cfg.get('histograms'))
+
+            if process_sparses_histos:
                 file_paths = get_input_paths(input_cfg['files'], "AnalysisResults")
-                for sparse_cfg in input_cfg['sparses']:
+                for sparse_cfg in input_cfg.get('sparses', []):
                     logger(f"##### Skimming {sparse_cfg['name']} #####", "WARNING")
                     with concurrent.futures.ThreadPoolExecutor(args.workers) as executor:
                         tasks_sparses = [executor.submit(process_sparse, i_file, file, full_cfg, sparse_cfg, output_dir, f"{input_cfg['outdir']}/jobs") for i_file, file in enumerate(file_paths)]
+
+                # Save additional histograms (e.g. collisions and luminosity) to the output file
+                if input_cfg.get('histograms'):
+                    process_histograms(input_cfg['histograms'], file_paths, full_cfg, output_dir, input_cfg['outdir'])
 
             elif input_cfg.get('trees'):
                 logger(f"##### Skimming {input_cfg} trees #####", "INFO")
@@ -352,6 +403,14 @@ if __name__ == "__main__":
 
             else:
                 logger("No sparses or trees found in the configuration for pre-processing", "ERROR")
+
+            # Throw exceptions
+            for task in concurrent.futures.as_completed(tasks_sparses if process_sparses_histos else tasks_trees):
+                try:
+                    task.result()
+                except Exception as e:
+                    logger(f"Error processing file: {e}", "ERROR")
+                    raise
 
             # Dump file_paths used
             dump_file_paths = f"{output_dir}/preprocess/file_paths_{input_cfg['outdir']}.txt"

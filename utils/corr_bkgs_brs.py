@@ -54,10 +54,34 @@ final_states = {
     },
     "DplusToPiKK": {
       "flag_mc_rec": 4,
-      "br_sim_ppref": 3.60e-1,
+      "br_sim_ppref": 3.6e-1,
       "br_sim_pbpb": 3.3e-1,
       "br_sim_oo": 3.6e-1,
       "br_pdg": 9.68e-3,
+    },
+    "DplusToPhiPiToPiKK": {
+      "flag_mc_rec": 4,
+      "flag_mc_decay": 1,
+      "br_sim_oo": 2.5e-1,
+      "br_pdg": 2.67e-3,
+    },
+    "DplusToKstarKToPiKK": {
+      "flag_mc_rec": 4,
+      "flag_mc_decay": 2,
+      "br_sim_oo": 3.92e-2,
+      "br_pdg": 2.47e-3,
+    },
+    "DplusToK1430KToPiKK": {
+      "flag_mc_rec": 4,
+      "flag_mc_decay": 3,
+      "br_sim_oo": 2.865e-2,
+      "br_pdg": 1.81e-3,
+    },
+    "DplusToPiKKNonReso": {
+      "flag_mc_rec": 4,
+      "flag_mc_decay": 0,
+      "br_sim_oo": 4.201e-2,
+      "br_pdg": 0,
     },
     "DsToPiKK": {
       "flag_mc_rec": 5,
@@ -65,6 +89,20 @@ final_states = {
       "br_sim_pbpb": 2.0e-1,
       "br_sim_oo": 6.5e-1,
       "br_pdg": 5.45e-2,
+      "abundance_to_Dplus": 1.25,
+    },
+    "DsToPhiPiToPiKK": {
+      "flag_mc_rec": 5,
+      "flag_mc_decay": 6,
+      "br_sim_oo": 5e-1,
+      "br_pdg": 2.25e-2,
+      "abundance_to_Dplus": 1.25,
+    },
+    "DsToKstarKToPiKK": {
+      "flag_mc_rec": 5,
+      "flag_mc_decay": 8,
+      "br_sim_oo": 1.5e-1,
+      "br_pdg": 2.61e-2,
       "abundance_to_Dplus": 1.25,
     },
     "DsToPiKKPi0": {
@@ -88,7 +126,7 @@ final_states = {
       "br_sim_ppref": 1.10e-1,
       "br_sim_pbpb": 2.5e-1,
       "br_sim_oo": 1.10e-1,
-      "br_pdg": 1.09e-3,
+      "br_pdg": 1.09e-2,
       "abundance_to_Dplus": 1.25,
     },
     "DsToPiPiPiPi0": {
@@ -112,12 +150,6 @@ final_states = {
       "br_sim_pbpb": 2.0e-1,
       "br_sim_oo":1.25e-1,
       "br_pdg": 1.44e-1,
-    },
-    "DstarD0ToPiKK": {
-      "flag_mc_rec": 13,
-      "br_sim_ppref": 1.25e-1,
-      "br_sim_pbpb": 2.0e-1,
-      "br_pdg": 4.08e-3,
     },
     "DstarD0ToPiPiPi": {
       "flag_mc_rec": 15,

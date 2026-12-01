@@ -26,6 +26,56 @@ def pad_to_length(list, target_len):
     len_offset = target_len - list_length
     return list + [list[-1]] * len_offset if list_length < target_len else list
 
+def make_yaml_corrected_yields(ry_config, outputdir, for_cut_variation=False):
+    '''
+        Create yaml files with sets of ML cuts: the central one in <outputdir>/cutsets
+        and the cut-variation ones in <outputdir>/cut_variation/cutsets
+        Args:
+            ry_config (str): path to the flow config file
+            outputdir (str): path to the output directory
+    '''
+    with open(ry_config, 'r') as f:
+        cfg = yaml.safe_load(f)
+
+    ptmins, ptmaxs = cfg['ptbins'][:-1], cfg['ptbins'][1:]
+    nPt = len(ptmins)
+
+    def write_cutset(folder, name, i_cut, bkg_max, fd_min, fd_max):
+        if not len(bkg_max) == len(fd_min) == len(fd_max) == nPt:
+            raise ValueError(f'Cut lists must have one entry per pt bin ({nPt}), lengths: bkg_max={len(bkg_max)}, fd_min={len(fd_min)}, fd_max={len(fd_max)}')
+
+        cutset = {
+            'icutset': i_cut,
+            'Pt': {'min': ptmins, 'max': ptmaxs},
+            'ScoreBkg': {'min': [0.0] * nPt, 'max': [float(x) for x in bkg_max]},
+            'ScoreFD': {'min': [float(x) for x in fd_min], 'max': [float(x) for x in fd_max]},
+        }
+        os.makedirs(folder, exist_ok=True)
+        with open(f'{folder}/{name}.yml', 'w') as file:
+            yaml.dump(cutset, file, default_flow_style=False, sort_keys=False)
+
+    if for_cut_variation:
+        print("Creating cutsets for cut variation...")
+        var = cfg['bdt_selections']['cut_variation']
+
+        # cut variation cutsets: scan FD lower cut in each pt bin, pad bins to the same length
+        fd = var['fd_score']
+        fd_mins = [list(np.arange(fd['min'][i], fd['max'][i], fd['step'][i])) for i in range(nPt)]
+        nCuts = max(len(cuts) for cuts in fd_mins)
+        fd_mins = [pad_to_length(cuts, nCuts) for cuts in fd_mins]
+
+        for iCut in range(nCuts):
+            write_cutset(f'{outputdir}/cut_variation/cutsets', f'cutset_{iCut:02}', iCut,
+                        var['bkg_max'], [fd_mins[iPt][iCut] for iPt in range(nPt)], [1.0] * nPt)
+        print(f'Cutsets saved in {outputdir}/cut_variation/cutsets')
+    else:
+        # central cutset
+        cen = cfg['bdt_selections']['central_values']
+        write_cutset(f'{outputdir}/', 'cutset_central', 'central',
+                    cen['bkg_score'], [0.0] * nPt, cen['fd_score'])
+
+        print(f'Central cutset saved in {outputdir}')
+
 def make_yaml_sp(flow_config, outputdir, correlated):
     '''
         Function to create a yaml file with a set of cuts for ML
@@ -85,7 +135,7 @@ def make_yaml_sp(flow_config, outputdir, correlated):
 
     print(f'Cutsets saved in {outputdir}/cutsets')
 
-def make_yaml_correl(flow_config, outputdir):
+def make_yaml_correl(flow_config):
 
     with open(flow_config, 'r') as f:
         cfg = yaml.safe_load(f)
@@ -130,6 +180,8 @@ if __name__ == "__main__":
     parser.add_argument("--sp_correlated", "-spcr", action="store_true", help="Produce yml files for correlated cuts")
     parser.add_argument("--sp_combined", "-spcb", action="store_true", help="Produce yml files for correlated cuts")
     parser.add_argument("--correlations", "-2pc", action="store_true", help="Produce yml files for correlated cuts")
+    parser.add_argument("--corrected_yields", "-corr_yields", action="store_true", help="Produce yml files for correlated cuts")
+    parser.add_argument("--corrected_yields_for_cutvariation", "-corr_yields_cutvar", action="store_true", help="Produce yml files for correlated cuts")
     args = parser.parse_args()
 
     if args.sp_correlated or args.sp_combined:
@@ -138,3 +190,8 @@ if __name__ == "__main__":
     elif args.correlations:
         print("Producing yml files for combined cuts")
         make_yaml_correl(args.flow_config, args.outputdir)
+    elif args.corrected_yields or args.corrected_yields_for_cutvariation:
+        print("Producing yml files for corrected yields")
+        make_yaml_corrected_yields(args.flow_config, args.outputdir, for_cut_variation=args.corrected_yields_for_cutvariation)
+    else:
+        print("No valid option provided. Please use --sp_correlated, --sp_combined, --correlations, or --corrected_yields.")

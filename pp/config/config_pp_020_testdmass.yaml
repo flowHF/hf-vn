@@ -11,6 +11,61 @@ operations:
   dopromptv2: false
   dosystematics: false
 
+map_efficiencies:
+  eff_file: '/home/mdicosta/alice/hf-vn/pp/config/efficiency_maps.root'
+  input_files: [
+    "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563182/AnalysisResults_040.root",
+    # "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563182/AnalysisResults_041.root",
+  ]
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563182/AnalysisResults_042.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563183/AnalysisResults_039.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563197/AnalysisResults_038.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563263/AnalysisResults_037.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563264/AnalysisResults_036.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563279/AnalysisResults_034.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563279/AnalysisResults_035.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563291/AnalysisResults_033.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563317/AnalysisResults_032.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563335/AnalysisResults_031.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563348/AnalysisResults_026.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563348/AnalysisResults_027.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563348/AnalysisResults_028.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563429/AnalysisResults_025.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563430/AnalysisResults_023.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563430/AnalysisResults_024.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563442/AnalysisResults_020.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563442/AnalysisResults_021.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563442/AnalysisResults_022.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563455/AnalysisResults_018.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563455/AnalysisResults_019.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563467/AnalysisResults_016.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563467/AnalysisResults_017.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563484/AnalysisResults_014.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563484/AnalysisResults_015.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563497/AnalysisResults_011.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563497/AnalysisResults_012.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563497/AnalysisResults_013.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563509/AnalysisResults_010.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563523/AnalysisResults_009.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563554/AnalysisResults_007.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563554/AnalysisResults_008.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563555/AnalysisResults_005.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563555/AnalysisResults_006.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563582/AnalysisResults_004.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563583/AnalysisResults_002.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563583/AnalysisResults_003.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563598/AnalysisResults_000.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563598/AnalysisResults_001.root",
+  #   "/data/mdicosta/ppFlow/efficiencies/Train799841/run_563182/AnalysisResults_042.root",
+  # ]
+  rebin_tracks_pt: 5 # 20
+  rebin_tracks_eta: 5 # 5
+  rebin_tracks_phi: 5 # 5
+  rebin_tracks_zvtx: 5 # 5
+  rebin_charm_pt: 1
+  rebin_charm_eta: 1
+  rebin_charm_phi: 1
+
 # Paths relative to this YAML, or absolute paths.
 inputs:
   SE:

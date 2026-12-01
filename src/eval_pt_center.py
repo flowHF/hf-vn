@@ -11,8 +11,8 @@ import seaborn as sns
 import awkward as ak
 import matplotlib.pyplot as plt
 import itertools
-sys.path.append("./flareflyfitter/")
-from raw_yield_fitter import RawYieldFitter
+sys.path.append("./rawyieldfitter/")
+from rawyieldfitter import RawYieldFitter
 import yaml
 import ROOT
 from ROOT import TFile, TH1F, TH1, TObject
@@ -142,7 +142,8 @@ def process_pt_bin(i_pt_bin, pt_min, pt_max, cfg, cutset_files, outdir):
 
         # Add correlated background if specified
         if cfg.get('corr_bkgs'):
-            fitter.add_corr_bkgs(cfg['corr_bkgs'], f"{cfg['outdir']}/corrbkgs/", sel_string.replace(' and ', ' && '), pt_min, pt_max)
+            corr_bkgs_dir = cfg['corr_bkgs'].get('input_dir', f"{cfg['outdir']}/corr_bkgs")
+            fitter.add_corr_bkgs(cfg['corr_bkgs'], corr_bkgs_dir, sel_string.replace(' and ', ' && '), pt_min, pt_max)
 
             fig, ax = plt.subplots(1, 1, figsize=(12, 10))
             sel_df['fM'].hist(bins=100, alpha=0.5, range=(mass_min, mass_max))
@@ -156,7 +157,7 @@ def process_pt_bin(i_pt_bin, pt_min, pt_max, cfg, cutset_files, outdir):
         if cfg_fit.get('FixSgnFromMC'):
             fitter.set_fix_sgn_to_mc_prefit(True)
             if i_cutset == 0:
-                fitter.prefit_mc(f"{cfg['outdir']}/corr_bkgs/templs_{pt_str}.root")
+                fitter.prefit_signal_with_mc(f"{cfg['outdir']}/corr_bkgs/templs_{pt_str}.root")
                 fitter.plot_mc_prefit(False, True, loc=["lower left", "upper left"],
                                       path=f"{out_dir_pt}/", out_file=out_file)
                 fitter.plot_raw_residuals_mc_prefit(path=f"{out_dir_pt}/fM_mc_prefit_residuals_{cutset_suffix}.pdf")

@@ -64,10 +64,14 @@ def load_root_files(inputPath, prefix: str, suffix='.root') -> list[str]:
         list: List of file paths that match the criteria.
     """
     if os.path.exists(inputPath):
-        return sorted(
-            [f'{os.path.join(inputPath, file)}'
-             for file in os.listdir(inputPath) if file.startswith(prefix) and file.endswith(suffix)]
-        )
+        files = [
+            f'{os.path.join(inputPath, file)}'
+            for file in os.listdir(inputPath) if file.startswith(prefix) and file.endswith(suffix)
+        ]
+        if 'central' in suffix:
+            return files
+        else:
+            return sorted(files)
     else:
         logger(f'No folder found in {inputPath}', level='ERROR')
         raise ValueError(f'No folder found in {inputPath}')
@@ -269,3 +273,62 @@ def load_object_from_file(inFile, pathToObj):
             sys.exit()
 
     return outObj
+
+
+import uproot
+import pandas as pd
+import awkward as ak
+
+
+def load_tables(filename, tables):
+    data_dict = {}
+
+    with uproot.open(filename) as f:
+        keys = f.keys()
+        print(f"Keys in {filename}: {keys}")
+
+        for table in tables:
+            matched_keys = [
+                key for key in keys
+                if len(key.split("/")) == 2
+                and key.split("/")[1].split(";")[0] == table
+            ]
+
+            if not matched_keys:
+                print(f"No keys found for table: {table}")
+                continue
+
+            table_dfs = []
+
+            for key in matched_keys:
+                array = f[key].arrays(library="ak")
+
+                if len(array) == 0:
+                    print(f"Empty array for key: {key}")
+                    continue
+
+                data = {}
+                for k in array.fields:
+                    v = array[k]
+                    
+                    if isinstance(ak.type(v).content, ak.types.NumpyType):
+                        # scalar branch
+                        data[k] = ak.to_numpy(v)
+                    else:
+                        # vector branch
+                        data[k] = ak.to_list(v)
+
+                df = pd.DataFrame(data)
+
+                if df.empty:
+                    print(f"Empty DataFrame for key: {key}")
+                    continue
+
+                table_dfs.append(df)
+
+            if table_dfs:
+                data_dict[table] = pd.concat(table_dfs, ignore_index=True)
+            else:
+                print(f"No usable data for table: {table}")
+
+    return data_dict

@@ -20,8 +20,8 @@ from matplotlib import gridspec
 ROOT.gROOT.SetBatch(True)
 import multiprocessing as mp
 import sys
-sys.path.append("./flareflyfitter/")
-from raw_yield_fitter import RawYieldFitter
+sys.path.append("./rawyieldfitter/")
+from rawyieldfitter import RawYieldFitter
 mp.set_start_method("spawn", force=True)
 msg_service = ROOT.RooMsgService.instance()
 
@@ -132,7 +132,7 @@ def run_trial_worker(data, cfg_trial_path, cfg_cutsets_paths, pt_min, pt_max, i_
     # Initialize the fitter for sp-integrated yield extraction
     pt_label = f"pt_{int(pt_min*10)}_{int(pt_max*10)}"
     fitter = RawYieldFitter(cfg_trial['Dmeson'], pt_min, pt_max, f"sp_integrated_{pt_label}_fit",
-                            cfg_trial['v2extraction']['Minimizer'], verbose = not is_multitrial)
+                            cfg_trial['v2extraction']['minimizer'], verbose = not is_multitrial)
 
     stats = {}
     t1 = time.perf_counter()
@@ -199,7 +199,8 @@ def run_trial_worker(data, cfg_trial_path, cfg_cutsets_paths, pt_min, pt_max, i_
 
         # Add correlated background if specified
         if cfg_trial.get('corr_bkgs'):
-            fitter.add_corr_bkgs(cfg_trial['corr_bkgs'], sel_string, pt_min, pt_max)
+            corr_bkgs_dir = cfg_trial['corr_bkgs'].get('input_dir', f"{cfg_trial['outdir']}/corr_bkgs")
+            fitter.add_corr_bkgs(cfg_trial['corr_bkgs'], corr_bkgs_dir, sel_string, pt_min, pt_max)
 
         fitter.setup()
         if fit_cfg.get('InitPars'):
@@ -210,7 +211,7 @@ def run_trial_worker(data, cfg_trial_path, cfg_cutsets_paths, pt_min, pt_max, i_
         if fit_cfg.get('FixSgnFromMC'):
             fitter.set_fix_sgn_to_mc_prefit(True)
             if i_cutset == 0:
-                fitter.prefit_mc(f"{cfg_trial['outdir'].split('cutvar')[0]}/corrbkgs/templs_{pt_label}.root")
+                fitter.prefit_signal_with_mc(f"{cfg_trial['outdir'].split('cutvar')[0]}/corrbkgs/templs_{pt_label}.root")
                 fitter.plot_mc_prefit(False, True, loc=["lower left", "upper left"], path=outdir)
                 fitter.plot_raw_residuals_mc_prefit(path=f"{outdir}/fM_mc_prefit_residuals_{pt_label}.pdf")
         t7 = time.perf_counter()

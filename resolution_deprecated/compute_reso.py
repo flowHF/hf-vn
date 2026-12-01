@@ -157,7 +157,6 @@ def compute_reso(file_list, cent_classes, outfile):
     print(f"Number of triplets: {len(histos_triplets)}")
     print(f"Number of triplet labels: {len(histos_triplets_lables)}")
     print(f"triplet labels: {histos_triplets_lables}")
-    # quit()
     reso_all_cents = {}
     for label in histos_triplets_lables:
         detA_label, detB_label, detC_label = label[0], label[1], label[2]

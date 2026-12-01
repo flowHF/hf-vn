@@ -533,7 +533,6 @@ def get_vn_vs_mass(fitConfigFileName, cutsetFileName, inFileName, batch, isMulti
                 file_path = get_fit_config(config, cfg_cutset, 'ParsFromFile', isMultitrial)
                 file_path = file_path[iPt] if isinstance(file_path, list) else file_path
                 logger(f"Trying to fix signal parameters from file {file_path} for pt {ptMin} - {ptMax} GeV/c ...", "INFO")
-                # quit()
                 try:
                     fixParsFile = TFile.Open(file_path, 'r')
                     fixParsHisto = fixParsFile.Get(f'{pt_dir}/hist_signal_func')

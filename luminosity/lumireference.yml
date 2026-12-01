@@ -1,0 +1,15 @@
+pO:
+  csTVX_MC: 0.3874e6 # taken from https://github.com/AliceO2Group/O2Physics/blob/f8ed2f575512ca746648fa7079baafe0df54473c/Common/Tools/EventSelectionModule.h#L1657-L1676 as used in event selection, unit of ub
+  # Vdm values from https://indico.cern.ch/event/1688290/contributions/7103196/attachments/3282869/5867865/Gagliardi_LumiUpdate_PF_270526.pdf
+  csTVX_VdM: 0.381e6 # in units of ub
+  csTVX_VdM_err: 0.027 # relative uncertainty (0.027 = 2.7%)
+ppref:
+  csTVX_MC: 0.0503e6 # taken from https://github.com/AliceO2Group/O2Physics/blob/f8ed2f575512ca746648fa7079baafe0df54473c/Common/Tools/EventSelectionModule.h#L1657-L1676 as used in event selection, unit of ub
+  # Vdm values from https://indico.cern.ch/event/1688290/contributions/7103196/attachments/3282869/5867865/Gagliardi_LumiUpdate_PF_270526.pdf
+  csTVX_VdM: 0.0465e6 # in units of ub
+  csTVX_VdM_err: 0.026 # relative uncertainty (0.026 = 2.6%)
+OO: 
+  csTVX_MC: 1.2050e6 # taken from https://github.com/AliceO2Group/O2Physics/blob/f8ed2f575512ca746648fa7079baafe0df54473c/Common/Tools/EventSelectionModule.h#L1657-L1676 as used in event selection, unit of ub
+  # Vdm values from https://indico.cern.ch/event/1688290/contributions/7103196/attachments/3282869/5867865/Gagliardi_LumiUpdate_PF_270526.pdf
+  csTVX_VdM: 1.169e6 # in units of ub
+  csTVX_VdM_err: 0.02 # relative uncertainty (0.02 = 2%)

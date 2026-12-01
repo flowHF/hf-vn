@@ -13,8 +13,8 @@ from ROOT import (TFile, TCanvas, TH1F, TLegend, TGraph, TLine, TBox,
 gROOT.SetBatch(True)
 
 # Add custom modules
-sys.path.append(f"{os.path.dirname(os.path.abspath(__file__))}/../../flareflyfitter/")
-from raw_yield_fitter import RawYieldFitter
+sys.path.append(f"{os.path.dirname(os.path.abspath(__file__))}/../../rawyieldfitter/")
+from rawyieldfitter import RawYieldFitter
 sys.path.append(f"{os.path.dirname(os.path.abspath(__file__))}/../../utils")
 from utils import logger, get_centrality_bins, make_dir_root_file
 from data_model import get_pt_preprocessed_sparses
@@ -223,7 +223,7 @@ def compute_cent_diff_rys(config, i_pt, pt_min, pt_max, bkg_max, cent_intervals)
 
     # Retrieve sparse
     if config.get('UseSparses'):
-        sparses_flow, _, _, axes = get_pt_preprocessed_sparses(config, pt_str)
+        sparses_flow, _, _, axes = get_pt_preprocessed_sparses(config, pt_str, "FlowSP")
         if 'Cent' not in axes['FlowSP']:
             logger("Centrality axis not found, re-run preprocess including it!", level='FATAL')
         sparse_flow = sparses_flow['FlowSP']
@@ -274,7 +274,8 @@ def compute_cent_diff_rys(config, i_pt, pt_min, pt_max, bkg_max, cent_intervals)
 
         if config.get('corr_bkgs'):
             sel = f"fCent >= {cmin} and fCent < {cmax} and fMlScore0 < {bkg_max} and fM >= {mass_min} and fM <= {mass_max}"
-            fitter.add_corr_bkgs(config['corr_bkgs'], sel.replace(' and ', ' && '), pt_min, pt_max)
+            corr_bkgs_dir = config['corr_bkgs'].get('input_dir', f"{config['outdir']}/corr_bkgs")
+            fitter.add_corr_bkgs(config['corr_bkgs'], corr_bkgs_dir, sel.replace(' and ', ' && '), pt_min, pt_max)
 
         fitter.setup()
         if config.get('InitPars'):

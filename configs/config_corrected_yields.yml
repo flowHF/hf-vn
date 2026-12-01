@@ -1,0 +1,562 @@
+operations:
+    preprocess: False
+    do_working_point: False
+    make_yaml: False
+    proj_data: False
+    proj_mc: False
+    efficiencies: False
+    get_raw_yields: False
+    get_corrected_yields: False
+    data_driven_fraction: False
+    compute_luminosity: True
+
+outdir: '/home/mdicosta/DplusRaa/FromFlowRepo/'
+suffix: 'OO_minbias'
+centrality: 'k0100'
+Dmeson: 'Dplus'
+system: 'OO'
+# nworkers: 40
+
+# pt bins
+ptbins: [
+#    0.0,
+   0.5,
+   1.0,
+   1.5,
+   2.0,
+   2.5,
+   3.0,
+   3.5,
+   4.0,
+   4.5,
+   5.0,
+   5.5,
+   6.0,
+   6.5,
+   7.0,
+   7.5,
+   8.0,
+   9.0,
+   10.0,
+   12.0,
+   16.0,
+   24.0,
+]
+
+# Working point optimization
+working_point:
+    prefit_mc: True
+    minimizer: 'roofit' # 'flarefly'
+    sparses:
+        data: {name: Data,    path: "hf-task-dplus/hSparseMass"}
+        reco: {name: RecoPrompt, path: "hf-task-dplus/hSparseMassPrompt"}
+        gen:  {name: GenPrompt,  path: "hf-task-dplus/hSparseMassGenPrompt"}
+    input_data: "/data/mdicosta/DplusRaa/Data/Train809638/AnalysisResults_564414.root"
+    input_mc: "/data/mdicosta/DplusRaa/MC/Train801151/AnalysisResults.root"
+    n_jobs: 1
+    scan:
+        ScoreBkg:
+            min: 0.0
+            max: [
+                # 0.02, # pt 0: 0.0-0.5
+                0.02, # pt 1: 0.5-1.0
+                0.02, # pt 2: 1.0-1.5
+                0.02, # pt 3: 1.5-2.0
+                0.02, # pt 4: 2.0-2.5
+                0.02, # pt 5: 2.5-3.0
+                0.04, # pt 6: 3.0-3.5
+                0.04, # pt 7: 3.5-4.0
+                0.04, # pt 8: 4.0-4.5
+                0.04, # pt 9: 4.5-5.0
+                0.04, # pt 10: 5.0-5.5
+                0.04, # pt 11: 5.5-6.0
+                0.05, # pt 12: 6.0-6.5
+                0.05, # pt 13: 6.5-7.0
+                0.05, # pt 14: 7.0-7.5
+                0.05, # pt 15: 7.5-8.0
+                0.10, # pt 16: 8.0-9.0
+                0.10, # pt 17: 9.0-10.0
+                0.10, # pt 18: 10.0-12.0
+                0.10, # pt 19: 12.0-16.0
+                0.10, # pt 20: 16.0-24.0
+            ]
+            nsteps: 3 # 'all'
+            strategy: 'sequential_upper'
+            lower_limit: 0.0
+        ScoreFD:
+            strategy: 'sequential_upper'
+            nsteps: 3  #'all'
+            lower_limit: 0.0
+            # ScoreFD min/max define the range of minimum thresholds scanned, not a cut window
+            min: [
+                # 0.60, # pt 0: 0.0-0.5
+                0.60, # pt 1: 0.5-1.0
+                0.60, # pt 2: 1.0-1.5
+                0.60, # pt 3: 1.5-2.0
+                0.60, # pt 4: 2.0-2.5
+                0.60, # pt 5: 2.5-3.0
+                0.60, # pt 6: 3.0-3.5
+                0.60, # pt 7: 3.5-4.0
+                0.60, # pt 8: 4.0-4.5
+                0.60, # pt 9: 4.5-5.0
+                0.60, # pt 10: 5.0-5.5
+                0.60, # pt 11: 5.5-6.0
+                0.60, # pt 12: 6.0-6.5
+                0.60, # pt 13: 6.5-7.0
+                0.60, # pt 14: 7.0-7.5
+                0.60, # pt 15: 7.5-8.0
+                0.60, # pt 16: 8.0-9.0
+                0.60, # pt 17: 9.0-10.0
+                0.60, # pt 18: 10.0-12.0
+                0.60, # pt 19: 12.0-16.0
+                0.60, # pt 20: 16.0-24.0
+            ]
+            max: [
+                # 0.95, # pt 0: 0.0-0.5
+                0.95, # pt 1: 0.5-1.0
+                0.95, # pt 2: 1.0-1.5
+                0.95, # pt 3: 1.5-2.0
+                0.95, # pt 4: 2.0-2.5
+                0.95, # pt 5: 2.5-3.0
+                0.95, # pt 6: 3.0-3.5
+                0.95, # pt 7: 3.5-4.0
+                0.95, # pt 8: 4.0-4.5
+                0.95, # pt 9: 4.5-5.0
+                0.95, # pt 10: 5.0-5.5
+                0.95, # pt 11: 5.5-6.0
+                0.95, # pt 12: 6.0-6.5
+                0.95, # pt 13: 6.5-7.0
+                0.95, # pt 14: 7.0-7.5
+                0.95, # pt 15: 7.5-8.0
+                0.95, # pt 16: 8.0-9.0
+                0.95, # pt 17: 9.0-10.0
+                0.95, # pt 18: 10.0-12.0
+                0.95, # pt 19: 12.0-16.0
+                0.95, # pt 20: 16.0-24.0
+            ]
+
+# bdt selections
+bdt_selections:
+    cut_variation:
+        bkg_max: [
+            # 0.002, # pt 0: 0.0-0.5
+            0.002, # pt 1: 0.5-1.0
+            0.002, # pt 2: 1.0-1.5
+            0.003, # pt 3: 1.5-2.0
+            0.005, # pt 4: 2.0-2.5
+            0.005, # pt 5: 2.5-3.0
+            0.005, # pt 6: 3.0-3.5
+            0.007, # pt 7: 3.5-4.0
+            0.008, # pt 8: 4.0-4.5
+            0.015, # pt 9: 4.5-5.0
+            0.014, # pt 10: 5.0-5.5
+            0.011, # pt 11: 5.5-6.0
+            0.010, # pt 12: 6.0-6.5
+            0.025, # pt 13: 6.5-7.0
+            0.032, # pt 14: 7.0-7.5
+            0.015, # pt 15: 7.5-8.0
+            0.018, # pt 16: 8.0-9.0
+            0.018, # pt 17: 9.0-10.0
+            0.018, # pt 18: 10.0-12.0
+            0.018, # pt 19: 12.0-16.0
+            0.018, # pt 20: 16.0-24.0
+        ]
+        fd_score:
+            min: [
+                # 0.05, # pt 0: 0.0-0.5
+                0.05, # pt 1: 0.5-1.0
+                0.05, # pt 2: 1.0-1.5
+                0.05, # pt 3: 1.5-2.0
+                0.05, # pt 4: 2.0-2.5
+                0.05, # pt 5: 2.5-3.0
+                0.05, # pt 6: 3.0-3.5
+                0.05, # pt 7: 3.5-4.0
+                0.05, # pt 8: 4.0-4.5
+                0.05, # pt 9: 4.5-5.0
+                0.05, # pt 10: 5.0-5.5
+                0.05, # pt 11: 5.5-6.0
+                0.05, # pt 12: 6.0-6.5
+                0.05, # pt 13: 6.5-7.0
+                0.05, # pt 14: 7.0-7.5
+                0.05, # pt 15: 7.5-8.0
+                0.05, # pt 16: 8.0-9.0
+                0.05, # pt 17: 9.0-10.0
+                0.05, # pt 18: 10.0-12.0
+                0.05, # pt 19: 12.0-16.0
+                0.05, # pt 20: 16.0-24.0
+            ]
+            max: [
+                # 0.8, # pt 0: 0.0-0.5
+                0.8, # pt 1: 0.5-1.0
+                0.8, # pt 2: 1.0-1.5
+                0.8, # pt 3: 1.5-2.0
+                0.8, # pt 4: 2.0-2.5
+                0.8, # pt 5: 2.5-3.0
+                0.8, # pt 6: 3.0-3.5
+                0.8, # pt 7: 3.5-4.0
+                0.8, # pt 8: 4.0-4.5
+                0.8, # pt 9: 4.5-5.0
+                0.8, # pt 10: 5.0-5.5
+                0.8, # pt 11: 5.5-6.0
+                0.8, # pt 12: 6.0-6.5
+                0.8, # pt 13: 6.5-7.0
+                0.8, # pt 14: 7.0-7.5
+                0.8, # pt 15: 7.5-8.0
+                0.8, # pt 16: 8.0-9.0
+                0.8, # pt 17: 9.0-10.0
+                0.8, # pt 18: 10.0-12.0
+                0.8, # pt 19: 12.0-16.0
+                0.8, # pt 20: 16.0-24.0
+            ]
+            step: [
+                # 0.02, # pt 0: 0.0-0.5
+                0.02, # pt 1: 0.5-1.0
+                0.02, # pt 2: 1.0-1.5
+                0.02, # pt 3: 1.5-2.0
+                0.02, # pt 4: 2.0-2.5
+                0.02, # pt 5: 2.5-3.0
+                0.02, # pt 6: 3.0-3.5
+                0.02, # pt 7: 3.5-4.0
+                0.02, # pt 8: 4.0-4.5
+                0.02, # pt 9: 4.5-5.0
+                0.02, # pt 10: 5.0-5.5
+                0.02, # pt 11: 5.5-6.0
+                0.02, # pt 12: 6.0-6.5
+                0.02, # pt 13: 6.5-7.0
+                0.02, # pt 14: 7.0-7.5
+                0.02, # pt 15: 7.5-8.0
+                0.02, # pt 16: 8.0-9.0
+                0.02, # pt 17: 9.0-10.0
+                0.02, # pt 18: 10.0-12.0
+                0.02, # pt 19: 12.0-16.0
+                0.02, # pt 20: 16.0-24.0
+            ]
+
+    central_values:
+        bkg_score: [
+            # 0.002, # pt 0: 0.0-0.5
+            0.002, # pt 1: 0.5-1.0
+            0.002, # pt 2: 1.0-1.5
+            0.003, # pt 3: 1.5-2.0
+            0.005, # pt 4: 2.0-2.5
+            0.005, # pt 5: 2.5-3.0
+            0.005, # pt 6: 3.0-3.5
+            0.007, # pt 7: 3.5-4.0
+            0.008, # pt 8: 4.0-4.5
+            0.015, # pt 9: 4.5-5.0
+            0.014, # pt 10: 5.0-5.5
+            0.011, # pt 11: 5.5-6.0
+            0.010, # pt 12: 6.0-6.5
+            0.025, # pt 13: 6.5-7.0
+            0.032, # pt 14: 7.0-7.5
+            0.015, # pt 15: 7.5-8.0
+            0.018, # pt 16: 8.0-9.0
+            0.018, # pt 17: 9.0-10.0
+            0.050, # 0.018, # pt 18: 10.0-12.0
+            0.050, # 0.018, # pt 19: 12.0-16.0
+            0.050, # 0.018, # pt 20: 16.0-24.0
+        ]
+        fd_score: [
+            # 0.90, # pt 0: 0.0-0.5
+            0.90, # pt 1: 0.5-1.0
+            0.875, # pt 2: 1.0-1.5
+            0.75, # pt 3: 1.5-2.0
+            0.90, # pt 4: 2.0-2.5
+            0.86, # pt 5: 2.5-3.0
+            0.87, # pt 6: 3.0-3.5
+            0.80, # pt 7: 3.5-4.0
+            0.82, # pt 8: 4.0-4.5
+            0.82, # pt 9: 4.5-5.0
+            0.84, # pt 10: 5.0-5.5
+            0.78, # pt 11: 5.5-6.0
+            0.84, # pt 12: 6.0-6.5
+            0.82, # pt 13: 6.5-7.0
+            0.78, # pt 14: 7.0-7.5
+            0.71, # pt 15: 7.5-8.0
+            0.72, # pt 16: 8.0-9.0
+            0.71, # pt 17: 9.0-10.0
+            0.73, # pt 18: 10.0-12.0
+            0.73, # pt 19: 12.0-16.0
+            0.67, # pt 20: 12.0-16.0
+        ]
+
+projections:
+    # StoreML: True
+    ProjVars: ['Pt', 'ScoreBkg', 'ScoreFD']
+    PvContributorsPath: '/home/mdicosta/DplusRaa/FromFlowRepo/pv_contrib_weights/pv_contrib_weights.root'
+    PvContributorsHisto: 'pv_contrib_weights_inclusive'
+    # Pt weights settings
+    PtWeightsFile: '/home/mdicosta/DplusRaa/FromFlowRepo/ptweights/Dplus/k0100/pTweight_Dplus_k0100.root'
+    PtWeightsModel: 'Langevin'
+    ApplyPtWeightsCharm: True
+    ApplyPtWeightsBeauty: True
+    ApplyBeautySpeciesWeights: False
+
+efficiency_type: 'PvContribPt'
+
+pvContribWeights:
+    data_histos: '/home/mdicosta/DplusRaa/FromFlowRepo/preprocess/{pt_str}/Data/AnalysisResults_{pt_str}.root'
+    mc_histos: '/home/mdicosta/DplusRaa/FromFlowRepo/preprocess/{pt_str}/MC/AnalysisResults_{pt_str}.root'
+    rebin: 20
+
+ptWeights:
+  CharmPtShapeFONLL: "/home/mdicosta/alice/hf-vn/ptweights/models/fonll/fonll_pythia_beautyFFee_charmhadrons_5dot5tev_y0dot5.root"
+  BeautyPtShapeFONLL: "/home/mdicosta/alice/hf-vn/ptweights/models/fonll/fonll_pythia_beautyFFee_charmhadrons_5dot5tev_y0dot5.root"
+  BeautySpecie: 'B0'
+  RaaModels:
+    Langevin:
+      Reader: 'TAMU' # 'FONLL'
+      Charm: /home/mdicosta/alice/hf-vn/ptweights/models/langevin/Dzero/Langevin_D0_6.5TeV_OO_010.txt
+      Beauty: /home/mdicosta/alice/hf-vn/ptweights/models/langevin/B/Langevin_B0_6.5TeV_OO_010.txt
+    #   Bs: path/bs_raa           # required for Ds + BsBmix
+
+# ptWeights:
+#     CharmPtShapeFONLL: "/home/mdicosta/alice/hf-vn/ptweights/models/fonll/fonll_pythia_beautyFFee_charmhadrons_5dot5tev_y0dot5.root"
+#     BeautyPtShapeFONLL: "/home/mdicosta/alice/hf-vn/ptweights/models/fonll/fonll_pythia_beautyFFee_charmhadrons_5dot5tev_y0dot5.root"
+
+minimisation:
+    skip_cuts: [
+        [],
+    ]
+    apply_suggested_skips: False
+    # systematics: ['even', 'random', 'odd', 'minus3low', '1in3', '1in4', 'minus3high', 'minus3']
+
+raw_yields:
+    minimizer: 'roofit' # 'flarefly'
+    Rebin: [
+        # 5, # pt 0: 0.0-0.5
+        5, # pt 1: 0.5-1.0
+        5, # pt 2: 1.0-1.5
+        5, # pt 3: 1.5-2.0
+        5, # pt 4: 2.0-2.5
+        5, # pt 5: 2.5-3.0
+        5, # pt 6: 3.0-3.5
+        5, # pt 7: 3.5-4.0
+        5, # pt 8: 4.0-4.5
+        5, # pt 9: 4.5-5.0
+        5, # pt 10: 5.0-5.5
+        5, # pt 11: 5.5-6.0
+        5, # pt 12: 6.0-6.5
+        5, # pt 13: 6.5-7.0
+        5, # pt 14: 7.0-7.5
+        5, # pt 15: 7.5-8.0
+        5, # pt 16: 8.0-9.0
+        5, # pt 17: 9.0-10.0
+        5, # pt 18: 10.0-12.0
+        5, # pt 19: 12.0-16.0
+        5, # pt 20: 16.0-24.0
+    ]
+    Sigma: [
+        # 0.02, # pt 0: 0.0-0.5
+        0.02, # pt 1: 0.5-1.0
+        0.02, # pt 2: 1.0-1.5
+        0.02, # pt 3: 1.5-2.0
+        0.02, # pt 4: 2.0-2.5
+        0.02, # pt 5: 2.5-3.0
+        0.02, # pt 6: 3.0-3.5
+        0.02, # pt 7: 3.5-4.0
+        0.02, # pt 8: 4.0-4.5
+        0.02, # pt 9: 4.5-5.0
+        0.02, # pt 10: 5.0-5.5
+        0.02, # pt 11: 5.5-6.0
+        0.02, # pt 12: 6.0-6.5
+        0.02, # pt 13: 6.5-7.0
+        0.02, # pt 14: 7.0-7.5
+        0.02, # pt 15: 7.5-8.0
+        0.02, # pt 16: 8.0-9.0
+        0.02, # pt 17: 9.0-10.0
+        0.02, # pt 18: 10.0-12.0
+        0.02, # pt 19: 12.0-16.0
+        0.02, # pt 20: 16.0-24.0
+    ]
+    MassFitRanges: [
+        # [1.70, 2.0], # pt 0: 0.0-0.5
+        [1.72, 2.0], # pt 1: 0.5-1.0
+        [1.72, 2.0], # pt 2: 1.0-1.5
+        [1.72, 2.0], # pt 3: 1.5-2.0
+        [1.72, 2.0], # pt 4: 2.0-2.5
+        [1.72, 2.0], # pt 5: 2.5-3.0
+        [1.72, 2.0], # pt 6: 3.0-3.5
+        [1.72, 2.0], # pt 7: 3.5-4.0
+        [1.72, 2.0], # pt 8: 4.0-4.5
+        [1.72, 2.05], # pt 9: 4.5-5.0
+        [1.72, 2.5], # pt 10: 5.0-5.5
+        [1.72, 2.5], # pt 11: 5.5-6.0
+        [1.72, 2.5], # pt 12: 6.0-6.5
+        [1.72, 2.5], # pt 13: 6.5-7.0
+        [1.60, 2.5], # pt 14: 7.0-7.5
+        [1.60, 2.5], # pt 15: 7.5-8.0
+        [1.60, 2.5], # pt 16: 8.0-9.0
+        [1.60, 2.5], # pt 17: 9.0-10.0
+        [1.60, 2.5], # pt 18: 10.0-12.0
+        [1.60, 2.5], # pt 19: 12.0-16.0
+        [1.60, 2.5], # pt 20: 16.0-24.0
+    ]
+    SgnFuncLabel: 'DplusToPiKPi'
+    BkgFunc: [
+        # 'kPol2', # pt 0: 0.0-0.5
+        'kPol2', # pt 1: 0.5-1.0
+        'kPol2', # pt 2: 1.0-1.5
+        'kPol2', # pt 3: 1.5-2.0
+        'kPol2', # pt 4: 2.0-2.5
+        'kPol2', # pt 5: 2.5-3.0
+        'kPol2', # pt 6: 3.0-3.5
+        'kPol2', # pt 7: 3.5-4.0
+        'kExpo', # pt 8: 4.0-4.5
+        'kExpo', # pt 9: 4.5-5.0
+        'kExpo', # pt 10: 5.0-5.5
+        'kExpo', # pt 11: 5.5-6.0
+        'kExpo', # pt 12: 6.0-6.5
+        'kExpo', # pt 13: 6.5-7.0
+        'kExpo', # pt 14: 7.0-7.5
+        'kExpo', # pt 15: 7.5-8.0
+        'kExpo', # pt 16: 8.0-9.0
+        'kExpo', # pt 17: 9.0-10.0
+        'kExpo', # pt 18: 10.0-12.0
+        'kExpo', # pt 19: 12.0-16.0
+        'kExpo', # pt 20: 16.0-24.0
+    ] # background function. If a single value is provided, it will be used for all pt bins.
+    SgnFunc: [
+        # 'kDoubleCBAsymm', # pt 0: 0.0-0.5
+        'kDoubleCBAsymm', # pt 1: 0.5-1.0
+        'kDoubleCBAsymm', # pt 2: 1.0-1.5
+        'kDoubleCBAsymm', # pt 3: 1.5-2.0
+        'kDoubleCBAsymm', # pt 4: 2.0-2.5
+        'kDoubleCBAsymm', # pt 5: 2.5-3.0
+        'kDoubleCBAsymm', # pt 6: 3.0-3.5
+        'kDoubleCBAsymm', # pt 7: 3.5-4.0
+        'kDoubleCBAsymm', # pt 8: 4.0-4.5
+        'kDoubleCBAsymm', # pt 9: 4.5-5.0
+        'kDoubleCBAsymm', # pt 10: 5.0-5.5
+        'kDoubleCBAsymm', # pt 11: 5.5-6.0
+        'kDoubleCBAsymm', # pt 12: 6.0-6.5
+        'kDoubleCBAsymm', # pt 13: 6.5-7.0
+        'kDoubleCBAsymm', # pt 14: 7.0-7.5
+        'kDoubleCBAsymm', # pt 15: 7.5-8.0
+        'kDoubleCBAsymm', # pt 16: 8.0-9.0
+        'kDoubleCBAsymm', # pt 17: 9.0-10.0
+        'kDoubleCBAsymm', # pt 18: 10.0-12.0
+        'kDoubleCBAsymm', # pt 19: 12.0-16.0
+        'kDoubleCBAsymm', # pt 20: 16.0-24.0
+    ] # signal function. If a single value is provided, it will be used for all pt bins.
+
+
+corr_bkgs:
+    input_dir: '/home/mdicosta/DplusRaa/FromFlowRepo/corrbkgs_smeared_extra_dstar_shift'
+    sgn_chn: 'DplusToPiKPi'
+    templ_type: 'smear'
+    cocktails:
+        -   pt_ranges: [
+                [0.0, 0.5],
+                [0.5, 1.0],
+                [1.0, 1.5],
+                [1.5, 2.0],
+                [2.0, 2.5],
+                [2.5, 3.0],
+                [3.0, 3.5],
+                [3.5, 4.0],
+                [4.0, 4.5],
+                [4.5, 5.0],
+                [5.0, 5.5],
+                [5.5, 6.0],
+                [6.0, 6.5],
+                [6.5, 7.0],
+                [7.0, 7.5],
+                [7.5, 8.0],
+                [8.0, 9.0],
+                [9.0, 10.0],
+                [10.0, 12.0],
+                [12.0, 16.0],
+                [16.0, 24.0],
+            ]
+            global_norm_free: True
+            # channels: ['DsToPiPiPiPi0', 'LcToPKPi',     'DsToPiPiPi',   'DstarD0ToPiPiPi', 'DstarD0ToPiPiPiPi0', 'DplusToPiPiPi', 'DplusToPiKPiPi0',  'DstarD0ToPiKPiPi0', 'DstarD0ToPiKPi', 'DsToPiPiK',    'DsToPiKK',     'DplusToPiKK']
+            # fix_to:   ['DplusToPiKPi',  'DplusToPiKPi', 'DplusToPiKPi', 'DplusToPiKPi',    'DplusToPiKPi',       'DplusToPiKPi',  'DplusToPiKPi',     'DplusToPiKPi',      'DplusToPiKPi',   'DplusToPiKPi', 'DplusToPiKPi', 'DplusToPiKPi']
+            channels: ['DsToPiPiPiPi0', 'LcToPKPi',     'DsToPiPiPi',   'DstarD0ToPiPiPi', 'DstarD0ToPiPiPiPi0', 'DplusToPiPiPi', 'DplusToPiKPiPi0',  'DstarD0ToPiKPiPi0', 'DstarD0ToPiKPi', 'DsToPiPiK',    'DsToPiKK',     'DplusToPiKK']
+            fix_to:   ['DplusToPiKPi',  'DplusToPiKPi', 'DplusToPiKPi', 'DplusToPiKPi',    'DplusToPiKPi',       'DplusToPiKPi',  'DplusToPiKPi',     'DplusToPiKPi',      'DplusToPiKPi',   'DplusToPiKPi', 'DplusToPiKPi', 'DplusToPiKPi']
+
+preprocess:
+    bkg_cuts: [
+        # 1.0, # pt 0: 0.0-0.5
+        1.0, # pt 1: 0.5-1.0
+        1.0, # pt 2: 1.0-1.5
+        1.0, # pt 3: 1.5-2.0
+        1.0, # pt 4: 2.0-2.5
+        1.0, # pt 5: 2.5-3.0
+        1.0, # pt 6: 3.0-3.5
+        1.0, # pt 7: 3.5-4.0
+        1.0, # pt 8: 4.0-4.5
+        1.0, # pt 9: 4.5-5.0
+        1.0, # pt 10: 5.0-5.5
+        1.0, # pt 11: 5.5-6.0
+        1.0, # pt 12: 6.0-6.5
+        1.0, # pt 13: 6.5-7.0
+        1.0, # pt 14: 7.0-7.5
+        1.0, # pt 15: 7.5-8.0
+        1.0, # pt 16: 8.0-9.0
+        1.0, # pt 17: 9.0-10.0
+        1.0, # pt 18: 10.0-12.0
+        1.0, # pt 19: 12.0-16.0
+        1.0, # pt 20: 16.0-24.0
+    ]
+    inputs:
+    -   files: [
+            "/data/mdicosta/DplusRaa/Data/Train815987/AnalysisResults_564356.root",
+            "/data/mdicosta/DplusRaa/Data/Train815987/AnalysisResults_564359.root",
+            "/data/mdicosta/DplusRaa/Data/Train815987/AnalysisResults_564373.root",
+            "/data/mdicosta/DplusRaa/Data/Train815987/AnalysisResults_564374.root",
+            "/data/mdicosta/DplusRaa/Data/Train815987/AnalysisResults_564387.root",
+            "/data/mdicosta/DplusRaa/Data/Train815987/AnalysisResults_564400.root",
+            "/data/mdicosta/DplusRaa/Data/Train815987/AnalysisResults_564414.root",
+            "/data/mdicosta/DplusRaa/Data/Train815987/AnalysisResults_564430.root",
+            "/data/mdicosta/DplusRaa/Data/Train815987/AnalysisResults_564445.root",
+        ]
+        outdir: 'Data'
+        savelumi: True
+        sparses:
+        -   name: 'DataPvContrib'
+            path: 'hf-task-dplus/hSparseMass'
+            axes: {
+              names: ['Mass', 'Pt', 'PvContributors', 'ScoreBkg', 'ScoreFD'],
+              rebin: [1, 1, 1, 1, 1]
+            }
+        histograms:
+        -   path: "eventselection-run3/luminosity/hLumiTVXafterBCcutsRCT"
+        -   path: "hf-candidate-creator-3prong/hCollisions"
+    -   files: [
+            "/data/mdicosta/DplusRaa/MC/Train815989/AnalysisResults_564356.root",
+            "/data/mdicosta/DplusRaa/MC/Train815989/AnalysisResults_564359.root",
+            "/data/mdicosta/DplusRaa/MC/Train815989/AnalysisResults_564373.root",
+            "/data/mdicosta/DplusRaa/MC/Train815989/AnalysisResults_564374.root",
+            "/data/mdicosta/DplusRaa/MC/Train815989/AnalysisResults_564387.root",
+            "/data/mdicosta/DplusRaa/MC/Train815989/AnalysisResults_564400.root",
+            "/data/mdicosta/DplusRaa/MC/Train815989/AnalysisResults_564414.root",
+            "/data/mdicosta/DplusRaa/MC/Train815989/AnalysisResults_564430.root",
+            "/data/mdicosta/DplusRaa/MC/Train815989/AnalysisResults_564445.root",
+        ]
+        outdir: 'MC'
+        sparses:
+        -   name: 'RecoPromptPvContrib'
+            path: 'hf-task-dplus/hSparseMassPrompt'
+            axes: {
+              names: ['Mass', 'Pt', 'PvContributors', 'ScoreBkg', 'ScoreFD'],
+              rebin: [1, 1, 1, 1, 1]
+            }
+        -   name: 'RecoFDPvContrib'
+            path: 'hf-task-dplus/hSparseMassFD'
+            axes: {
+              names: ['Mass', 'Pt', 'PtBMoth', 'PvContributors', 'ScoreBkg', 'ScoreFD'],
+              rebin: [1, 1, 1, 1, 1, 1]
+            }
+        -   name: 'GenPromptPvContrib'
+            path: 'hf-task-dplus/hSparseMassGenPrompt'
+            axes: {
+              names: ['Pt', 'PvContributors'],
+              rebin: [1, 1]
+            }
+        -   name: 'GenFDPvContrib'
+            path: 'hf-task-dplus/hSparseMassGenFD'
+            axes: {
+              names: ['Pt', 'PvContributors', 'PtBMoth'],
+              rebin: [1, 1, 1]
+            }

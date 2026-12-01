@@ -1,30 +1,109 @@
 centrality: 'k0100'
-input_files: ["/path/to/input/AO2D.root"]
-table_names: ["O2hfcandd0lite", "O2hfcandd0ml"]
+input_files: [
+  "/data/mdicosta/DplusFlow/OO/Templates/Train737500/AO2D_HF_LHC25j10_1st_All.root"
+]
+is_tree_creator: True
+table_names: ["O2hfcanddplite", "O2hfcanddpml"]
 table_cols_to_keep: [['fM', 'fPt', 'fCentrality', 'fFlagMcMatchRec', 'fOriginMcRec'], ['fMlScore0', 'fMlScore1']]
-sgn_fin_state: "DzeroToPiK"
-fin_states: ["DzeroToPiK", "DzeroToPiKReflected", "DzeroToPiKPi0",
-             "DzeroToPiPi", "DzeroToPiPiPi0", "DzeroToKK"]
-             # DzeroToPiK (signal) must be listed here too, so its template file
-             # gets produced and get_corr_bkg can read frac_0 for normalization
+sgn_fin_state: "DplusToPiKPi"
 pt_bins: [
-  [0.0, 1.0],
-  [1.0, 2.0],
-  [2.0, 3.0],
-  [3.0, 4.0],
-  [4.0, 5.0],
-  [5.0, 6.0],
-  [6.0, 7.0],
-  [7.0, 8.0],
-  [8.0, 10.0],
+  [0.0, 0.5],
+  [0.5, 1.0],
+  [1.0, 1.5],
+  [1.5, 2.0],
+  [2.0, 2.5],
+  [2.5, 3.0],
+  [3.0, 3.5],
+  [3.5, 4.0],
+  [4.0, 4.5],
+  [4.5, 5.0],
+  [5.0, 5.5],
+  [5.5, 6.0],
+  [6.0, 6.5],
+  [6.5, 7.0],
+  [7.0, 7.5],
+  [7.5, 8.0],
+  [8.0, 9.0],
+  [9.0, 10.0],
   [10.0, 12.0],
   [12.0, 16.0],
-  [16.0, 24.0]
+  [16.0, 24.0],
 ]
-coll_system: "pbpb"
-outfile: "/path/to/outfolder/"
+coll_system: "oo"
+outfile: "/home/mdicosta/DplusRaa/FromFlowRepo/corrbkgs_smeared_extra_dstar_shift/templs"
+include_hadrons: ["Dplus", "Ds", "Dstar", "Lc"]
 min_entries: 10
-n_smooth_points: 500000     # point sampled for the smoothing procedure
-n_points_for_kde: 100000    # points used to compute the kde
-shift_mass: "/path/to/shift_mass_file.root" # or numerical value flat in pT
-smear_mass: "/path/to/smear_mass_file.root" # or numerical value flat in pT
+n_smooth_points: 500000
+n_points_for_kde: 100000
+
+shift_mass: [
+  -0.012, # [0.0, 0.5],
+  -0.012, # [0.5, 1.0],
+  -0.012, # [1.0, 1.5],
+  -0.012, # [1.5, 2.0],
+  -0.012, # [2.0, 2.5],
+  -0.012, # [2.5, 3.0],
+  -0.012, # [3.0, 3.5],
+  -0.012, # [3.5, 4.0],
+  -0.012, # [4.0, 4.5],
+  -0.012, # [4.5, 5.0],
+  -0.012, # [5.0, 5.5],
+  -0.012, # [5.5, 6.0],
+  -0.012, # [6.0, 6.5],
+  -0.012, # [6.5, 7.0],
+  -0.012, # [7.0, 7.5],
+  -0.012, # [7.5, 8.0],
+  -0.012, # [8.0, 9.0],
+  -0.012, # [9.0, 10.0],
+  -0.012, # [10.0, 12.0],
+  -0.012, # [12.0, 16.0],
+  -0.012, # [16.0, 24.0],
+]
+
+smear_mass: [
+  0.0000, # [0.0, 0.5],
+  0.0032, # [0.5, 1.0],
+  0.0050, # [1.0, 1.5],
+  0.0065, # [1.5, 2.0],
+  0.0078, # [2.0, 2.5],
+  0.0090, # [2.5, 3.0],
+  0.0102, # [3.0, 3.5],
+  0.0113, # [3.5, 4.0],
+  0.0124, # [4.0, 4.5],
+  0.0135, # [4.5, 5.0],
+  0.0146, # [5.0, 5.5],
+  0.0156, # [5.5, 6.0],
+  0.0167, # [6.0, 6.5],
+  0.0177, # [6.5, 7.0],
+  0.0187, # [7.0, 7.5],
+  0.0197, # [7.5, 8.0],
+  0.0212, # [8.0, 9.0],
+  0.0232, # [9.0, 10.0],
+  0.0262, # [10.0, 12.0],
+  0.0321, # [12.0, 16.0],
+  0.0438, # [16.0, 24.0],
+]
+
+smear_mass_dstar: [
+  0.0000, # [0.0, 0.5],
+  0.0122, # [0.5, 1.0],
+  0.0140, # [1.0, 1.5],
+  0.0157, # [1.5, 2.0],
+  0.0174, # [2.0, 2.5],
+  0.0190, # [2.5, 3.0],
+  0.0207, # [3.0, 3.5],
+  0.0223, # [3.5, 4.0],
+  0.0239, # [4.0, 4.5],
+  0.0256, # [4.5, 5.0],
+  0.0272, # [5.0, 5.5],
+  0.0288, # [5.5, 6.0],
+  0.0304, # [6.0, 6.5],
+  0.0320, # [6.5, 7.0],
+  0.0336, # [7.0, 7.5],
+  0.0352, # [7.5, 8.0],
+  0.0375, # [8.0, 9.0],
+  0.0407, # [9.0, 10.0],
+  0.0454, # [10.0, 12.0],
+  0.0549, # [12.0, 16.0],
+  0.0737, # [16.0, 24.0],
+]

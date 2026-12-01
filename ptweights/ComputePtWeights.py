@@ -1,340 +1,305 @@
 '''
-Script for the computation of pT shape weights
-run: 
-python ./compute_pt_weights.py \
-        <cfg>
+Compute pT-shape weights: FONLL (pp reference, fixed) x RAA, for every RAA model in the config.
+run: python ./compute_pt_weights.py <cfg>
+
+ptWeights:
+  CharmPtShapeFONLL: path            # FONLL inputs
+  BeautyPtShapeFONLL: path
+  BeautySpecie: B                    # optional (B, BsBmix): no beauty weights if absent
+  Rebin: 1                           # optional
+  Smooth: 100                        # optional
+  Suffix: ''                         # optional
+  RaaModels:
+    TAMU:                            # alphanumeric: used in folder and histogram names
+      Reader: TAMU                   # optional: ReadModel.Read<Reader> (default TAMU)
+      Prediction: yCent              # optional (default yCent)
+      Charm: path                    # mandatory
+      Beauty: path                   # optional: no beauty weights for this model if absent
+      Bs: path                       # required for Ds with BeautySpecie BsBmix
+The legacy keys CharmRaaTAMU / BeautyRaaTAMU / BsRaaTAMU are read as model TAMU.
+
+Output <outdir>/ptweights/<D>/<cent>/pTweight_<D>_<cent><suffix>.root:
+  Generated/            hPtGenPrompt, hPtGenB
+  FONLL/{charm,beauty}/ hPt{Charm,BeautyB}FONLL..., hPtWeights...       (model independent)
+  FONLLtimes<M>/{charm,beauty}/ hPtCharmFONLLtimes<M>{cent,min,max}, hPtWeights..., ...B{cent,min,max}
+  FONLLtimes<M>/pTshape, pTshapeB (canvases); images in <outdir>/.../<M>/
 '''
 import os
+import re
 import sys
 import argparse
 import yaml
-from ROOT import TFile, TCanvas, TLegend  # pylint: disable=import-error,no-name-in-module
-from ROOT import kBlack, kRed, kAzure # pylint: disable=import-error,no-name-in-module
+from ROOT import TFile, TCanvas, TLegend, kBlack, kRed  # pylint: disable=import-error,no-name-in-module
 work_dir = os.path.dirname(os.path.realpath(__file__))
-sys.path.append('../')
-sys.path.append(f"{os.path.dirname(os.path.abspath(__file__))}/../utils")
+for path in ('../', f'{work_dir}/../', f'{work_dir}/../utils', f'{work_dir}/../src'):
+    sys.path.append(path)
+# pylint: disable=wrong-import-position,import-error
 from utils import logger
-from ReadModel import ReadFONLL, ReadTAMU  #pylint: disable=wrong-import-position,import-error
-from StyleFormatter import SetObjectStyle     #pylint: disable=wrong-import-position,import-error
-sys.path.append(f"{os.path.dirname(os.path.abspath(__file__))}/../src")
-from pre_process import get_inputs_sparse, get_input_paths  #pylint: disable=wrong-import-position,import-error
+import ReadModel
+from StyleFormatter import SetObjectStyle
+from pre_process import get_inputs_sparse, get_input_paths
+from mc_reweighting import B_SPECIES_BINS
 
-def fill_pt_spectrum(hist, pp_cross_sect, pp_cross_sect_pt_min=None, pp_cross_sect_pt_max=None,
-                     RAA=None, RAA_pt_min=None, RAA_pt_max=None):
-    """
-    Fill histogram h using cross_sect(pt)
-    optionally multiplied by RAA(pt) (with boundary saturation).
-    """
+PREDICTIONS = {'cent': 'yCent', 'min': 'yMin', 'max': 'yMax'}  # FONLL variation: suffix -> key
+FLAVOURS = {'charm': ('Charm', 'hPtCharm{tag}{var}'), 'beauty': ('Beauty', 'hPtBeauty{tag}B{var}')}
 
-    for i in range(1, hist.GetNbinsX() + 1):
-        pt = hist.GetBinCenter(i)
-        if pt < pp_cross_sect_pt_min or pt > pp_cross_sect_pt_max:
-            continue  # skip out-of-range bins
-        
-        pt_low = hist.GetBinLowEdge(i)
-        pt_up = hist.GetBinLowEdge(i+1)
-        val = pp_cross_sect.integral(pt_low, pt_up)
-        # val = pp_cross_sect(pt)
-        if RAA is not None:
-            if RAA_pt_min <= pt <= RAA_pt_max:
-                val *= RAA(pt)
-            elif pt > RAA_pt_max:
-                val *= RAA(RAA_pt_max)
-            else:
-                val *= RAA(RAA_pt_min)
-        hist.SetBinContent(i, val)
 
-    hist.Sumw2()
-    hist.Scale(1.0 / hist.Integral())
-    return hist
+def fail(msg):
+    logger(msg, level='ERROR')
+    sys.exit(1)
 
-def compute_pt_weights(cfg):
 
-    # load input cfguration
-    with open(cfg, 'r') as ymlCfgFile:
+def clamp(func, pt_min, pt_max):
+    """func(pt), saturated at the edges of its validity range."""
+    return lambda pt: func(min(max(pt, pt_min), pt_max))
+
+
+# Inputs
+#___________________________________________________________________________________________________________________________
+
+def get_raa_models(cfg_ptw):
+    """{model name: settings} from ptWeights/RaaModels, or from the legacy TAMU keys."""
+    models = cfg_ptw.get('RaaModels')
+    if not models:
+        fail('ptWeights/RaaModels not found in the config!')
+    if not isinstance(models, dict) or not models:
+        fail('ptWeights/RaaModels must be a non-empty dictionary {model name: settings}!')
+    for name, model_cfg in models.items():
+        if not re.fullmatch(r'[A-Za-z0-9]+', str(name)):
+            fail(f'RAA model name "{name}" must be alphanumeric!')
+        if not isinstance(model_cfg, dict) or not model_cfg.get('Charm'):
+            fail(f'RAA model "{name}": the "Charm" input is mandatory!')
+    return models
+
+
+def read_raa(name, model_cfg, key):
+    """RAA(pt) of one model and species (saturated outside its range), or None if not configured."""
+    if not model_cfg.get(key):
+        return None
+    reader_name = f"Read{model_cfg.get('Reader', 'TAMU')}"
+    reader = getattr(ReadModel, reader_name, None) or fail(f'RAA model "{name}": no {reader_name} in ReadModel!')
+    spline, _, pt_min, pt_max = reader(model_cfg[key])
+    pred = model_cfg.get('Prediction', 'yCent')
+    if pred not in spline:
+        fail(f'RAA model "{name}": prediction "{pred}" not in {model_cfg[key]} (available: {list(spline)})')
+    return clamp(spline[pred], pt_min, pt_max)
+
+
+def beauty_raa(name, model_cfg, use_bs_mix):
+    """Beauty RAA, or the average of the B and Bs RAA (each within its own range) for Ds + BsBmix."""
+    raa_b = read_raa(name, model_cfg, 'Beauty')
+    if raa_b is None or not use_bs_mix:
+        return raa_b
+    raa_bs = read_raa(name, model_cfg, 'Bs') or fail(f'RAA model "{name}": "Bs" is required for Ds + BsBmix!')
+    return lambda pt: (raa_b(pt) + raa_bs(pt)) / 2
+
+
+def load_gen_sparses(cfg):
+    """{'GenPrompt': (sparse, axes), 'GenFD': (sparse, axes)}, each read from its own input file."""
+    found = {}
+    for inp in cfg['preprocess']['inputs']:
+        for sparse_cfg in inp.get('sparses', []):
+            for key in ('GenPrompt', 'GenFD'):
+                if key in sparse_cfg['name']:
+                    found[key] = (sparse_cfg, get_input_paths(inp['files'], 'AnalysisResults')[0])
+    if set(found) != {'GenPrompt', 'GenFD'}:
+        fail(f'GenPrompt/GenFD sparses not found in preprocess/inputs (found: {list(found)})')
+    sparses = {}
+    for key, (sparse_cfg, path) in found.items():
+        infile = TFile.Open(path, 'read')
+        sparses[key] = get_inputs_sparse(infile, cfg, sparse_cfg)
+        infile.Close()
+    return sparses
+
+
+def project(sparse, iaxis, flag_axis=None, species=None):
+    """Projection on iaxis, optionally summing only the given B species (FlagBHad bins)."""
+    histo = None
+    for sp in species or [None]:
+        sel = sparse
+        if sp is not None:
+            sel = sparse.Clone()
+            sel.GetAxis(flag_axis).SetRange(B_SPECIES_BINS[sp], B_SPECIES_BINS[sp])
+        proj = sel.Projection(iaxis)
+        proj.SetDirectory(0)
+        if histo is None:
+            histo = proj
+        else:
+            histo.Add(proj)
+    return histo
+
+
+def normalise(histo, name, rebin):
+    histo.SetName(name)
+    histo.Sumw2()
+    histo.Rebin(rebin)
+    histo.Scale(1. / histo.Integral())
+    return histo
+
+
+# Spectra and weights
+#___________________________________________________________________________________________________________________________
+
+def model_spectrum(h_gen, name, title, fonll, fonll_min, fonll_max, raa=None, warn=False):
+    """FONLL (x RAA) integrated in the bins of h_gen and normalised to unity.
+    Bins outside the FONLL range are empty (weight 0 there). The model has no
+    uncertainty, so the weight errors come from the MC statistics only."""
+    histo = h_gen.Clone(name)
+    histo.Reset()
+    histo.SetTitle(title)
+    n_out = 0
+    for i in range(1, histo.GetNbinsX() + 1):
+        pt = histo.GetBinCenter(i)
+        if not fonll_min <= pt <= fonll_max:
+            n_out += h_gen.GetBinContent(i) > 0
+            continue
+        value = fonll.integral(histo.GetBinLowEdge(i), histo.GetBinLowEdge(i + 1))
+        histo.SetBinContent(i, value * (raa(pt) if raa else 1.))
+    if n_out and warn:
+        logger(f'{h_gen.GetName()}: {n_out} populated bin(s) outside the FONLL range [{fonll_min}, {fonll_max}] '
+               'get weight 0', level='WARNING')
+    histo.Scale(1. / histo.Integral())
+    return histo
+
+
+def compute_set(flavour, h_gen, fonll, smooth, model=None, raa=None):
+    """Spectra and weights for the three FONLL variations. Returns (spectra, weights)."""
+    label, name_fmt = FLAVOURS[flavour]
+    tag, desc = ('FONLL', 'FONLL') if model is None else (f'FONLLtimes{model}', f'FONLL #times {model}')
+    splines, fonll_min, fonll_max = fonll
+    spectra, weights = [], []
+    for var, pred in PREDICTIONS.items():
+        name = name_fmt.format(tag=tag, var=var)
+        h_model = model_spectrum(h_gen, name, f'{label} {desc} #it{{p_{{T}}}} shape;#it{{p_{{T}}}} (GeV/c);Norm. Counts',
+                                 splines[pred], fonll_min, fonll_max, raa, warn=model is None and var == 'cent')
+        h_weights = h_model.Clone(name.replace('Pt', 'PtWeights', 1))
+        h_weights.Divide(h_model, h_gen)
+        h_weights.Smooth(smooth)
+        h_weights.SetTitle(f'{label} #it{{p_{{T}}}} weights {desc};#it{{p_{{T}}}} (GeV/c);Weights')
+        spectra.append(h_model)
+        weights.append(h_weights)
+    return spectra, weights
+
+
+def draw_pt_shape(name, h_gen, h_model, h_weights, gen_label, model_label, frame_title, ratio_title, pt_max, ratio_max):
+    """Generated vs model pT shape (left) and weights (right)."""
+    canv = TCanvas(name, name, 2000, 900)
+    canv.Divide(2, 1)
+    canv.legends = []
+    for pad, frame, ymin, ymax, entries in ((1, frame_title, 1e-7, 1, [(h_gen, gen_label, kRed, 1.0), (h_model, model_label, kBlack, 1.0)]),
+                                            (2, ratio_title, 0., ratio_max, [(h_weights, model_label, kBlack, 1)])):
+        canv.cd(pad).DrawFrame(0, ymin, pt_max, ymax, frame)
+        canv.cd(pad).SetLogy(pad == 1)
+        leg = TLegend(0.5, 0.63, 0.7, 0.83)
+        leg.SetFillStyle(0)
+        leg.SetBorderSize(0)
+        leg.SetTextSize(0.04)
+        for histo, label, color, size in entries:
+            print(f'{histo.GetName()}: {histo.Integral()} entries, color: {color}, size: {size}')
+            SetObjectStyle(histo, color=color, markersize=size)
+            leg.AddEntry(histo, label, 'lp')
+        debug_file = TFile(f'{work_dir}/debug_{name}.root', 'update')
+        debug_file.cd()
+        for histo, *_ in reversed(entries):
+            histo.Draw('same pe')
+            histo.Write()
+        debug_file.Close()
+        leg.Draw()
+        canv.legends.append(leg)
+    return canv
+
+
+# Main
+#___________________________________________________________________________________________________________________________
+
+def compute_pt_weights(cfg_path):
+    with open(cfg_path, 'r') as ymlCfgFile:
         cfg = yaml.load(ymlCfgFile, yaml.FullLoader)
 
-    cfg_pt_weights = cfg['ptWeights']
-    charmSpecie = cfg['Dmeson']
-
-    # 'Ds', 'Dplus', 'Dzero', 'Lc'
-    if charmSpecie not in ['Ds', 'Dplus', 'Dzero', 'Lc']:
-        print(f'ERROR: D specie {charmSpecie} not supported! Only Ds, Dplus, Dzero, Lc is supported! Exit')
-        sys.exit()
-
+    cfg_ptw = cfg['ptWeights']
+    charm = cfg['Dmeson']
+    if charm not in ['Ds', 'Dplus', 'Dzero', 'Lc']:
+        fail(f'D specie {charm} not supported! Only Ds, Dplus, Dzero, Lc are supported!')
     cent = cfg['centrality']
-    beautySpecie = cfg_pt_weights.get('BeautySpecie', None)
-    rebin = cfg_pt_weights.get('Rebin', 1) # default rebin
-    smooth = cfg_pt_weights.get('Smooth', 100) # default smooth
-    suffix = cfg_pt_weights.get('Suffix', '')
-    if suffix != '':
-        suffix = '_' + suffix
+    beauty = cfg_ptw.get('BeautySpecie')
+    use_bs_mix = charm == 'Ds' and beauty == 'BsBmix'
+    rebin, smooth = cfg_ptw.get('Rebin', 1), cfg_ptw.get('Smooth', 100)
+    suffix = f"_{cfg_ptw['Suffix']}" if cfg_ptw.get('Suffix') else ''
+    raa_models = get_raa_models(cfg_ptw)
 
-    # Retrieve sparse inputs
-    #___________________________________________________________________________________________________________________________
-    for sparses_cfg in cfg['preprocess']['inputs']:
-        if not 'sparses' in sparses_cfg:
-            continue
-        for sparse_cfg in sparses_cfg['sparses']:
-            if sparse_cfg['name'] == 'GenPrompt':
-                sparse_gen_prompt = sparse_cfg
-                sparse_file_path = get_input_paths(sparses_cfg['files'], "AnalysisResults")[0]
-            if sparse_cfg['name'] == 'GenFD':
-                sparse_gen_FD = sparse_cfg
-                sparse_file_path = get_input_paths(sparses_cfg['files'], "AnalysisResults")[0]
+    # Generated MC pT shapes
+    sparses = load_gen_sparses(cfg)
+    sparse_prompt, axes_prompt = sparses['GenPrompt']
+    sparse_fd, axes_fd = sparses['GenFD']
+    gen = {'charm': normalise(project(sparse_prompt, axes_prompt['Pt']), 'hPtGenPrompt', rebin)}
 
-    sparse_file = TFile.Open(sparse_file_path, "read")
-    sparseGenPrompt, axesPrompt = get_inputs_sparse(sparse_file, cfg, sparse_gen_prompt)
-    sparseGenNonPrompt, axesNonPrompt = get_inputs_sparse(sparse_file, cfg, sparse_gen_FD)
-    sparse_file.Close()
-
-    sparseGenPrompt.SetName('sparseGenPrompt')
-    sparseGenNonPrompt.SetName('sparseGenNonPrompt')
-
-    # Pt shape of generated prompt cands from MC
-    hPtGenPrompt = sparseGenPrompt.Projection(axesPrompt['Pt'])
-    hPtGenPrompt.SetDirectory(0)
-    hPtGenPrompt.SetName('hPtGenPrompt')
-    hPtGenPrompt.Sumw2()
-    hPtGenPrompt.Rebin(rebin)
-    hPtGenPrompt.Scale(1./hPtGenPrompt.Integral())
-
-    if beautySpecie:
-        if charmSpecie == 'Ds' and beautySpecie == 'BsBmix':
-            # Add LambdaB
-            sparseGenDFromLambdaB = sparseGenNonPrompt.Clone('sparseGenDFromLambdaB')
-            sparseGenDFromLambdaB.GetAxis(axesNonPrompt['FlagBHad']).SetRange(4, 4)
-            hPtGenB = sparseGenDFromLambdaB.Projection(axesNonPrompt['PtBMoth'])
-
-            # Add B+ and B0
-            sparseGenDFromBPlusBZero = sparseGenNonPrompt.Clone('sparseGenDFromBPlusBZero')
-            sparseGenDFromBPlusBZero.GetAxis(axesNonPrompt['FlagBHad']).SetRange(1, 2)
-            hPtGenB.Add(sparseGenDFromBPlusBZero.Projection(axesNonPrompt['PtBMoth']))
-
-            # Add Bs
-            sparseGenDFromBs = sparseGenNonPrompt.Clone('sparseGenDFromBs')
-            sparseGenDFromBs.GetAxis(axesNonPrompt['FlagBHad']).SetRange(3, 3)
-            hPtGenBs = sparseGenDFromBs.Projection(axesNonPrompt['PtBMoth'])
-            hPtGenBs.SetDirectory(0)
-            hPtGenBs.Scale(1./2 * hPtGenBs.Integral())
-            hPtGenB.Scale(1./2 * hPtGenB.Integral())
-            hPtGenB.Add(hPtGenBs) # assuming 50% Bs and 50% B, reasonable for non-prompt Ds
-        else:
-            #TODO: modifications for other B mesons
-            hPtGenB = sparseGenNonPrompt.Projection(axesNonPrompt['PtBMoth'])
-
-        # Pt shape of generated non-prompt cands from MC
-        hPtGenB.SetName('hPtGenB')
-        hPtGenB.SetDirectory(0)
-        hPtGenB.Sumw2()
-        hPtGenB.Rebin(rebin)
-        hPtGenB.Scale(1./hPtGenB.Integral())
-
+    if beauty:
+        if use_bs_mix:  # 50% Bs, 50% (B+, B0, Lb): reasonable for non-prompt Ds
+            h_b = project(sparse_fd, axes_fd['PtBMoth'], axes_fd['FlagBHad'], ['Lb', 'B+', 'B0'])
+            h_bs = project(sparse_fd, axes_fd['PtBMoth'], axes_fd['FlagBHad'], ['Bs'])
+            h_b.Scale(0.5 / h_b.Integral())
+            h_b.Add(h_bs, 0.5 / h_bs.Integral())
+        else:  # Inclusive projection on the B-meson species axis (B0, B+, Bs, Lb)
+            h_b = project(sparse_fd, axes_fd['PtBMoth'])
+        gen['beauty'] = normalise(h_b, 'hPtGenB', rebin)
     logger('MC input loaded', level='INFO')
-    # load models predictions
-    #___________________________________________________________________________________________________________________________
-    sCharmFONLL, _, ptMinCharmFONLL, ptMaxCharmFONLL = ReadFONLL(cfg_pt_weights['CharmPtShapeFONLL'], True, charmSpecie)
-    sBeautyFONLL, _, ptMinBeautyFONLL, ptMaxBeautyFONLL = ReadFONLL(cfg_pt_weights['BeautyPtShapeFONLL'], True, 'B')
-    sCharmTAMU, _, PtMinCharmTAMU, ptMaxCharmTAMU = ReadTAMU(cfg_pt_weights['CharmRaaTAMU'])
-    sBeautyTAMU, _, ptMinBeautyTAMU, ptMaxBeautyTAMU = ReadTAMU(cfg_pt_weights['BeautyRaaTAMU'])
-    if charmSpecie == 'Ds' and beautySpecie == 'BsBmix' and cfg_pt_weights.get('BsRaaTAMU'):
-        sBsTAMU, _, ptMinBsTAMU, ptMaxBsTAMU = ReadTAMU(cfg_pt_weights['BsRaaTAMU'])
 
-    histoCharmNames = ['hPtCharmFONLLcent', 'hPtCharmFONLLmin', 'hPtCharmFONLLmax']
-    histoBeautyNames = ['hPtBeautyFONLLBcent', 'hPtBeautyFONLLBmin', 'hPtBeautyFONLLBmax']
-    modelPred = ['yCent', 'yMin', 'yMax']
+    # FONLL (model independent), then FONLL x RAA for each model
+    fonll = {'charm': ReadModel.ReadFONLL(cfg_ptw['CharmPtShapeFONLL'], True, charm)}
+    if beauty:
+        fonll['beauty'] = ReadModel.ReadFONLL(cfg_ptw['BeautyPtShapeFONLL'], True, 'B')
+    fonll = {fl: (res[0], res[2], res[3]) for fl, res in fonll.items()}  # (splines, pt min, pt max)
 
-    hPtCharmFONLL, hPtBeautyFONLL, hPtCharmFONLLtimesTAMU, hPtBeautyFONLLtimesTAMU = [], [], [], []
-    hPtWeightsCharmFONLL, hPtWeightsBeautyFONLL, hPtWeightsCharmFONLLtimesTAMU, hPtWeightsBeautyFONLLtimesTAMU = [], [], [], []
-    logger("Start computing pT weights", level='INFO')
+    # Flavour is charm and beauty
+    output = {f'FONLL/{flavour}': sum(compute_set(flavour, gen[flavour], fonll[flavour], smooth), []) for flavour in gen}
+    canvases = {}
+    for model, model_cfg in raa_models.items():
+        raa = {'charm': read_raa(model, model_cfg, 'Charm')}
+        if beauty:
+            raa['beauty'] = beauty_raa(model, model_cfg, use_bs_mix)
+            if raa['beauty'] is None:
+                logger(f'RAA model "{model}": no "Beauty" input, beauty weights not computed', level='WARNING')
+        for fl, raa_fl in raa.items():
+            if raa_fl is None:
+                continue
+            spectra, weights = compute_set(fl, gen[fl], fonll[fl], smooth, model, raa_fl)
+            output[f'FONLLtimes{model}/{fl}'] = spectra + weights
+            canvases[(model, fl)] = (spectra[0], weights[0])
+        logger(f'pT weights calculated for model {model}', level='INFO')
 
-    # D meson weights
-    #___________________________________________________________________________________________________________________________
-    for histoName, pred in zip(histoCharmNames, modelPred):
-        hPtFONLL = hPtGenPrompt.Clone(histoName)
-        hPtFONLL.SetTitle("Charm FONLL #it{p_{T}} shape;#it{p_{T}} (GeV/c);Norm. Counts")
-        hPtFONLLtimesTAMU = hPtGenPrompt.Clone(histoName.replace("FONLL", "FONLLtimesTAMU"))
-        hPtFONLLtimesTAMU.SetTitle("Charm FONLL #times TAMU #it{p_{T}} shape;#it{p_{T}} (GeV/c);Norm. Counts")
+    # Save
+    out_dir = f"{cfg.get('outdir', work_dir)}/ptweights/{charm}/{cent}/"
+    os.makedirs(out_dir, exist_ok=True)
+    out_name = f'pTweight_{charm}_{cent}{suffix}'
+    outfile = TFile(f'{out_dir}/{out_name}.root', 'recreate')
+    folders = {'Generated': list(gen.values()), 'FONLL/charm': [], 'FONLL/beauty': []}
+    folders.update({f'FONLLtimes{m}/{fl}': [] for m in raa_models for fl in FLAVOURS})
+    folders.update(output)
+    for folder, histos in folders.items():
+        outfile.mkdir(folder, '', True)
+        outfile.cd(folder)
+        for histo in histos:
+            histo.Write()
 
-        fill_pt_spectrum(hPtFONLL, pp_cross_sect = sCharmFONLL[pred],
-                         pp_cross_sect_pt_min = ptMinCharmFONLL, pp_cross_sect_pt_max = ptMaxCharmFONLL)
-        hPtCharmFONLL.append(hPtFONLL)
-        fill_pt_spectrum(hPtFONLLtimesTAMU,
-                         pp_cross_sect = sCharmFONLL[pred], pp_cross_sect_pt_min = ptMinCharmFONLL, pp_cross_sect_pt_max = ptMaxCharmFONLL,
-                         RAA = sCharmTAMU["yCent"], RAA_pt_min = PtMinCharmTAMU, RAA_pt_max = ptMaxCharmTAMU)
-        hPtCharmFONLLtimesTAMU.append(hPtFONLLtimesTAMU)
-
-        hPtWeightsFONLL = hPtFONLL.Clone(histoName.replace("Pt", "PtWeights"))
-        hPtWeightsFONLL.Divide(hPtFONLL, hPtGenPrompt)
-        hPtWeightsFONLL.Smooth(smooth)
-        hPtWeightsFONLL.SetTitle("Charm #it{p_{T}} weights FONLL;#it{p_{T}} (GeV/c);Weights")
-        hPtWeightsCharmFONLL.append(hPtWeightsFONLL)
-
-        hPtWeightsFONLLtimesTAMU = hPtFONLLtimesTAMU.Clone(hPtFONLLtimesTAMU.GetName().replace("Pt", "PtWeights"))
-        hPtWeightsFONLLtimesTAMU.Divide(hPtFONLLtimesTAMU, hPtGenPrompt)
-        hPtWeightsFONLLtimesTAMU.Smooth(smooth)
-        hPtWeightsFONLLtimesTAMU.SetTitle("Charm #it{p_{T}} weights FONLL #times TAMU;#it{p_{T}} (GeV/c);Weights")
-        hPtWeightsCharmFONLLtimesTAMU.append(hPtWeightsFONLLtimesTAMU)
-
-    # B meson weights
-    #___________________________________________________________________________________________________________________________
-    if beautySpecie:
-        for histoName, pred in zip(histoBeautyNames, modelPred):
-            hPtFONLL = hPtGenB.Clone(histoName)
-            hPtFONLL.SetTitle("Beauty FONLL #it{p_{T}} shape;#it{p_{T}} (GeV/c);Norm. Counts")
-            hPtFONLLtimesTAMU = hPtGenB.Clone(histoName.replace("FONLL", "FONLLtimesTAMU"))
-            hPtFONLLtimesTAMU.SetTitle("Beauty FONLL #times TAMU #it{p_{T}} shape;#it{p_{T}} (GeV/c);Norm. Counts")
-
-            fill_pt_spectrum(hPtFONLL, pp_cross_sect = sBeautyFONLL[pred],
-                             pp_cross_sect_pt_min = ptMinCharmFONLL, pp_cross_sect_pt_max = ptMaxCharmFONLL)
-            hPtBeautyFONLL.append(hPtFONLL)
-            fill_pt_spectrum(hPtFONLLtimesTAMU,
-                             pp_cross_sect = sBeautyFONLL[pred], pp_cross_sect_pt_min = ptMinCharmFONLL, pp_cross_sect_pt_max = ptMaxCharmFONLL,
-                             RAA = sBeautyTAMU["yCent"] if beautySpecie != 'BsBmix' else (lambda pt: (sBeautyTAMU['yCent'](pt) + sBsTAMU['yCent'](pt)) / 2),
-                             RAA_pt_min = ptMinBeautyTAMU if beautySpecie != 'BsBmix' else min([ptMinBeautyTAMU, ptMinBsTAMU]),
-                             RAA_pt_max = ptMaxBeautyTAMU if beautySpecie != 'BsBmix' else max([ptMaxBeautyTAMU, ptMaxBsTAMU])
-            )
-            hPtBeautyFONLLtimesTAMU.append(hPtFONLLtimesTAMU)
-
-            hPtWeightsFONLL = hPtFONLL.Clone(histoName.replace("Pt", "PtWeights"))
-            hPtWeightsFONLL.Divide(hPtFONLL, hPtGenB)
-            hPtWeightsFONLL.Smooth(smooth)
-            hPtWeightsFONLL.SetTitle("Beauty #it{p_{T}} weights FONLL;#it{p_{T}} (GeV/c);Weights")
-            hPtWeightsBeautyFONLL.append(hPtWeightsFONLL)
-
-            hPtWeightsFONLLtimesTAMU = hPtFONLLtimesTAMU.Clone(hPtFONLLtimesTAMU.GetName().replace("Pt", "PtWeights"))
-            hPtWeightsFONLLtimesTAMU.Divide(hPtFONLLtimesTAMU, hPtGenB)
-            hPtWeightsFONLLtimesTAMU.Smooth(smooth)
-            hPtWeightsFONLLtimesTAMU.SetTitle("Beauty #it{p_{T}} weights FONLL #times TAMU;#it{p_{T}} (GeV/c);Weights")
-            hPtWeightsBeautyFONLLtimesTAMU.append(hPtWeightsFONLLtimesTAMU)
-
-    logger("B pT weights calculated", level='INFO')
-
-    # save output
-    #___________________________________________________________________________________________________________________________
-    outputDir = f'{cfg.get('outdir', work_dir)}/ptweights/{charmSpecie}/{cent}/'
-    os.makedirs(outputDir, exist_ok=True)
-    outfile = TFile(f'{outputDir}/pTweight_{charmSpecie}_{cent}{suffix}.root', 'recreate')
-    outfile.mkdir('Generated')
-    outfile.cd('Generated')
-    hPtGenPrompt.Write()
-    if beautySpecie:
-        hPtGenB.Write()
-    outfile.mkdir('FONLL')
-    outfile.mkdir('FONLL/charm')
-    outfile.mkdir('FONLL/beauty')
-    outfile.mkdir('FONLLtimesTAMU')
-    outfile.mkdir('FONLLtimesTAMU/charm')
-    outfile.mkdir('FONLLtimesTAMU/beauty')
-    for iHisto, _ in enumerate(hPtCharmFONLL):
-        outfile.cd('FONLL/charm')
-        hPtCharmFONLL[iHisto].Write()
-        hPtWeightsCharmFONLL[iHisto].Write()
-        outfile.cd('FONLLtimesTAMU/charm')
-        hPtCharmFONLLtimesTAMU[iHisto].Write()
-        hPtWeightsCharmFONLLtimesTAMU[iHisto].Write()
-        if beautySpecie:
-            outfile.cd('FONLL/beauty')
-            hPtBeautyFONLL[iHisto].Write()
-            hPtWeightsBeautyFONLL[iHisto].Write()
-            outfile.cd('FONLLtimesTAMU/beauty')
-            hPtBeautyFONLLtimesTAMU[iHisto].Write()
-            hPtWeightsBeautyFONLLtimesTAMU[iHisto].Write()
-
-    outfile.cd()
-    # pT shape D
-    #___________________________________________________________________________________________________________________________
-    canvPtshape = TCanvas('pTshape', 'pTshape', 2000, 900)
-    canvPtshape.Divide(2, 1)
-    ptD = [0, 36]
-    canvPtshape.cd(1).DrawFrame(ptD[0], 0.0000001, ptD[1], 1,
-                        f';#it{{p_{{T}}}} (GeV/c);Prompt {cfg["Dmeson"]}')
-    canvPtshape.cd(1)
-    canvPtshape.cd(1).SetLogy()
-
-    leg = TLegend(0.5, 0.63, 0.7, 0.83)
-    leg.SetFillStyle(0)
-    leg.SetBorderSize(0)
-    leg.SetTextSize(0.04)
-
-    SetObjectStyle(hPtGenPrompt, color=kRed, markersize=0.5)
-    leg.AddEntry(hPtGenPrompt, 'Gen Prompt', 'lp')
-    SetObjectStyle(hPtCharmFONLLtimesTAMU[0], color=kBlack, markersize=0.5)
-    leg.AddEntry(hPtCharmFONLLtimesTAMU[0], 'FONLL #times TAMU (R_{AA})', 'lp')
-    SetObjectStyle(hPtCharmFONLL[0], color=kAzure, markersize=0.5)
-
-    hPtCharmFONLLtimesTAMU[0].Draw('same')
-    hPtGenPrompt.Draw('same')
-    leg.Draw()
-
-    canvPtshape.cd(2).DrawFrame(0, 0., ptD[1], 5, ';#it{p_{T}} (GeV/c);Ratio')
-    canvPtshape.cd(2)
-
-    legR = TLegend(0.5, 0.63, 0.7, 0.83)
-    legR.SetFillStyle(0)
-    legR.SetBorderSize(0)
-    legR.SetTextSize(0.04)
-
-    SetObjectStyle(hPtWeightsCharmFONLLtimesTAMU[0], color=kBlack, markersize=1)
-    legR.AddEntry(hPtWeightsCharmFONLLtimesTAMU[0], 'FONLL #times TAMU (R_{AA})', 'lp')
-    SetObjectStyle(hPtWeightsCharmFONLL[0], color=kAzure, markersize=1)
-
-    hPtWeightsCharmFONLLtimesTAMU[0].Draw('same')
-    legR.Draw()
-
-    canvPtshape.Write()
-    canvPtshape.SaveAs(f'{outputDir}/pTweight_{charmSpecie}_{cent}{suffix}.png')
-    canvPtshape.SaveAs(f'{outputDir}/pTweight_{charmSpecie}_{cent}{suffix}.pdf')
-
-    # pT shape B
-    #___________________________________________________________________________________________________________________________
-    canvPtshapeB = TCanvas('pTshapeB', 'pTshapeB', 2000, 900)
-    canvPtshapeB.Divide(2, 1)
-    ptB = [0, 72]
-    canvPtshapeB.cd(1).DrawFrame(0, 0.0000001, ptB[1], 1, ';#it{p_{T}^{B}} (GeV/c); B hadron')
-    canvPtshapeB.cd(1)
-    canvPtshapeB.cd(1).SetLogy()
-
-    legB = TLegend(0.5, 0.63, 0.7, 0.83)
-    legB.SetFillStyle(0)
-    legB.SetBorderSize(0)
-    legB.SetTextSize(0.04)
-
-    SetObjectStyle(hPtGenB, color=kRed, markersize=0.5)
-    legB.AddEntry(hPtGenB, 'Gen B', 'lp')
-    SetObjectStyle(hPtBeautyFONLLtimesTAMU[0], color=kBlack, markersize=0.5)
-    legB.AddEntry(hPtBeautyFONLLtimesTAMU[0], 'FONLL #times TAMU (R_{AA})', 'lp')
-    SetObjectStyle(hPtBeautyFONLL[0], color=kAzure, markersize=0.5)
-
-    hPtBeautyFONLLtimesTAMU[0].Draw('same')
-    hPtGenB.Draw('same')
-    legB.Draw()
-
-    canvPtshapeB.cd(2).DrawFrame(0, 0., ptB[1], 10, ';#it{p_{T}}^{B} (GeV/c);Ratio')
-    canvPtshapeB.cd(2)
-
-    legBR = TLegend(0.5, 0.63, 0.7, 0.83)
-    legBR.SetFillStyle(0)
-    legBR.SetBorderSize(0)
-    legBR.SetTextSize(0.04)
-
-    SetObjectStyle(hPtWeightsBeautyFONLLtimesTAMU[0], color=kBlack, markersize=1)
-    legBR.AddEntry(hPtWeightsBeautyFONLLtimesTAMU[0], 'FONLL #times TAMU (R_{AA})', 'lp')
-    SetObjectStyle(hPtWeightsBeautyFONLL[0], color=kAzure, markersize=1)
-
-    hPtWeightsBeautyFONLLtimesTAMU[0].Draw('same')
-    legBR.Draw()
-
-    canvPtshapeB.Write()
-    canvPtshapeB.SaveAs(f'{outputDir}/pTweightB_{charmSpecie}_{cent}{suffix}.png')
-    canvPtshapeB.SaveAs(f'{outputDir}/pTweightB_{charmSpecie}_{cent}{suffix}.pdf')
+    canvas_cfg = {'charm': ('pTshape', 'pTweight', 'Gen Prompt', f';#it{{p_{{T}}}} (GeV/c);Prompt {charm}',
+                            ';#it{p_{T}} (GeV/c);Ratio', 36, 5),
+                  'beauty': ('pTshapeB', 'pTweightB', 'Gen B', ';#it{p_{T}^{B}} (GeV/c); B hadron',
+                             ';#it{p_{T}}^{B} (GeV/c);Ratio', 72, 10)}
+    for (model, fl), (h_model, h_weights) in canvases.items():
+        canv_name, image, gen_label, frame, ratio, pt_max, ratio_max = canvas_cfg[fl]
+        canv = draw_pt_shape(f'{canv_name}_{model}', gen[fl], h_model, h_weights, gen_label,
+                             f'FONLL #times {model} (R_{{AA}})', frame, ratio, pt_max, ratio_max)
+        outfile.cd(f'FONLLtimes{model}')
+        canv.Write(canv_name)
+        os.makedirs(f'{out_dir}/{model}', exist_ok=True)
+        for ext in ('png', 'pdf'):
+            canv.SaveAs(f'{out_dir}/{model}/{image}_{charm}_{cent}{suffix}.{ext}')
 
     outfile.Close()
-    print(f'pT weights saved in {outputDir}/pTweight_{charmSpecie}_{cent}{suffix}.root')
+    logger(f'pT weights saved in {out_dir}/{out_name}.root', level='INFO')
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Arguments')
-    parser.add_argument("cfg", type=str, help="flow cfg file")
-    args = parser.parse_args()
-
-    compute_pt_weights(args.cfg)
+    parser.add_argument('cfg', type=str, help='cfg file')
+    compute_pt_weights(parser.parse_args().cfg)
